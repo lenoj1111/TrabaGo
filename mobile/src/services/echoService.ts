@@ -39,23 +39,26 @@ export const getEcho = async (): Promise<Echo<'reverb'> | null> => {
     const token = await AsyncStorage.getItem(AUTH_TOKEN_KEY);
     const baseUrl = await getApiBaseUrl();
 
-    let host = DEFAULT_LAN_IP;
+    let host = process.env.EXPO_PUBLIC_REVERB_HOST || DEFAULT_LAN_IP;
     try {
       const matches = baseUrl.match(/^https?:\/\/([^:/]+)/);
       if (matches && matches[1]) {
         host = matches[1];
       }
     } catch {
-      host = DEFAULT_LAN_IP;
+      host = process.env.EXPO_PUBLIC_REVERB_HOST || DEFAULT_LAN_IP;
     }
+
+    const reverbKey = process.env.EXPO_PUBLIC_REVERB_KEY || 'ckzj1ifqrv7u8cszy3tq';
+    const reverbPort = Number(process.env.EXPO_PUBLIC_REVERB_PORT) || 8080;
 
     echoInstance = new Echo({
       broadcaster: 'reverb',
       Pusher: PusherClient,
-      key: 'ckzj1ifqrv7u8cszy3tq',
+      key: reverbKey,
       wsHost: host,
-      wsPort: 8080,
-      wssPort: 8080,
+      wsPort: reverbPort,
+      wssPort: reverbPort,
       forceTLS: false,
       enabledTransports: ['ws'],
       authEndpoint: `${baseUrl.replace(/\/+$/, '')}/broadcasting/auth`,

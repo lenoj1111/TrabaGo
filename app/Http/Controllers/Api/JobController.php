@@ -170,7 +170,7 @@ class JobController extends Controller
         $jobseeker = $this->resolveJobseeker($request);
         $userSkills = $jobseeker ? $this->matchingService->getJobseekerSkills($jobseeker) : [];
         $jobSkills = $this->matchingService->getJobSkills($job, $userSkills);
-        $match = $this->matchingService->calculateMatch($userSkills, $jobSkills);
+        $match = $this->matchingService->matchJobForJobseeker($job, $jobseeker);
 
         $hasApplied = false;
         if ($jobseeker) {

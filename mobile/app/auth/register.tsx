@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -14,9 +14,18 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
 
 import { useAuth } from '../../src/context/AuthContext';
+import { apiClient } from '../../src/services/apiClient';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
+
+const WIZARD_STEPS = [
+  { id: 1, title: 'Account & Personal', short: 'Account' },
+  { id: 2, title: 'Residence & Education', short: 'Address' },
+  { id: 3, title: 'Preferences (Optional)', short: 'Optional' },
+  { id: 4, title: 'Verify Contact', short: 'Verify' },
+] as const;
 
 const normalizePhilippineMobile = (value: string) => {
   const digits = value.replace(/\D/g, '');
@@ -26,16 +35,20 @@ const normalizePhilippineMobile = (value: string) => {
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const { register, sendOtp, verifyOtp } = useAuth();
 
-  // Role: jobseeker or employer
-  const [role, setRole] = useState<'jobseeker' | 'employer'>('jobseeker');
+  // Mobile registration is exclusively for Jobseekers (Employers use the Web Portal)
+  const role = 'jobseeker' as const;
 
-  // Step 1: Form Inputs
+  // Guided stepper state (1..3 = form steps, 4 = OTP verification)
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Form Inputs
   const [firstName, setFirstName] = useState('');
   const [middleName, setMiddleName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [companyName, setCompanyName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -86,50 +99,112 @@ export default function RegisterScreen() {
   const [isImmigrant, setIsImmigrant] = useState(false);
   const [immigrantOrigin, setImmigrantOrigin] = useState('');
 
-  // Step 2: OTP Verification
-  const [step, setStep] = useState<'form' | 'otp'>('form');
+  // OTP Verification
   const [otpCode, setOtpCode] = useState('');
   const [otpPreview, setOtpPreview] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
 
-  // Trigger duplicate check & OTP dispatch
-  const handleProceedToOtp = async () => {
+  const handleOcrScan = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['image/jpeg', 'image/png', 'image/webp'],
+        copyToCacheDirectory: true,
+      });
+
+      if (picked.canceled || !picked.assets?.[0]) {
+        return;
+      }
+
+      const asset = picked.assets[0];
+      setOcrLoading(true);
+      const formData = new FormData();
+      formData.append('id_image', {
+        uri: asset.uri,
+        name: asset.name || 'id_scan.jpg',
+        type: asset.mimeType || 'image/jpeg',
+      } as any);
+
+      const res = await apiClient.post('/auth/ocr-scan', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 60000,
+      });
+
+      const fields = res.data?.fields;
+      if (fields) {
+        if (fields.first_name) setFirstName(fields.first_name);
+        if (fields.middle_name) setMiddleName(fields.middle_name);
+        if (fields.last_name) setLastName(fields.last_name);
+        if (fields.birth_date) setBirthDate(fields.birth_date);
+        if (fields.sex) setSex(fields.sex);
+        Alert.alert('ID Scanned (OCR)', res.data?.message || 'Fields auto-filled from your ID. Please review them.');
+      } else {
+        Alert.alert('OCR Notice', res.data?.message || 'Could not extract text automatically. Please enter your details manually.');
+      }
+    } catch (err: any) {
+      Alert.alert('OCR Unavailable', err?.message || 'Could not scan ID right now. Please enter your details manually.');
+    } finally {
+      setOcrLoading(false);
+    }
+  };
+
+  const goToStep = (nextStep: 1 | 2 | 3 | 4) => {
+    setWizardStep(nextStep);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
+  const validateStep1 = (): boolean => {
     const trimmedEmail = email.trim();
     const trimmedPhone = phone.trim();
 
-    if (role === 'jobseeker') {
-      if (!firstName.trim() || !lastName.trim() || !trimmedEmail || !password.trim() || !phone.trim() || !birthDate.trim() || !sex || !civilStatus || !citizenship.trim() || !employmentStatus || !barangay.trim() || !city.trim() || !province.trim() || !educationLevel) {
-        Alert.alert('Missing Fields', 'Please complete the required personal, contact, and address fields from the web registration form.');
-        return;
-      }
-      if (!/^9\d{9}$/.test(normalizePhilippineMobile(trimmedPhone))) {
-        Alert.alert('Invalid Mobile Number', 'Enter 10 digits starting with 9, like 9123456789. The +63 prefix is added automatically.');
-        return;
-      }
-      const enteredBirthDate = new Date(`${birthDate}T00:00:00`);
-      const latestAllowedBirthDate = new Date();
-      latestAllowedBirthDate.setFullYear(latestAllowedBirthDate.getFullYear() - 15);
-      if (Number.isNaN(enteredBirthDate.getTime()) || enteredBirthDate > latestAllowedBirthDate) {
-        Alert.alert('Invalid Birth Date', 'Jobseekers must be at least 15 years old to register.');
-        return;
-      }
-    } else {
-      if (!companyName.trim() || !firstName.trim() || !trimmedEmail || !password.trim()) {
-        Alert.alert('Missing Fields', 'Please fill in Company Name, Contact Person, Email, and Password.');
-        return;
-      }
+    if (!firstName.trim() || !lastName.trim() || !trimmedEmail || !trimmedPhone || !birthDate.trim() || !sex || !civilStatus || !citizenship.trim() || !employmentStatus) {
+      Alert.alert('Missing Information', 'Please complete all required (*) personal and contact fields to continue.');
+      return false;
     }
-
-    if (password !== passwordConfirmation) {
-      Alert.alert('Password Mismatch', 'Passwords do not match.');
-      return;
+    if (!/^9\d{9}$/.test(normalizePhilippineMobile(trimmedPhone))) {
+      Alert.alert('Invalid Mobile Number', 'Enter 10 digits starting with 9, like 9123456789. The +63 prefix is added automatically.');
+      return false;
     }
-
+    const enteredBirthDate = new Date(`${birthDate}T00:00:00`);
+    const latestAllowedBirthDate = new Date();
+    latestAllowedBirthDate.setFullYear(latestAllowedBirthDate.getFullYear() - 15);
+    if (Number.isNaN(enteredBirthDate.getTime()) || enteredBirthDate > latestAllowedBirthDate) {
+      Alert.alert('Invalid Birth Date', 'Jobseekers must be at least 15 years old to register (use YYYY-MM-DD format).');
+      return false;
+    }
     if (password.length < 8) {
       Alert.alert('Weak Password', 'Password must be at least 8 characters long.');
+      return false;
+    }
+    if (password !== passwordConfirmation) {
+      Alert.alert('Password Mismatch', 'Passwords do not match.');
+      return false;
+    }
+    return true;
+  };
+
+  const validateStep2 = (): boolean => {
+    if (!barangay.trim() || !city.trim() || !province.trim() || !educationLevel) {
+      Alert.alert('Missing Information', 'Please fill in Barangay, City, Province, and Highest Educational Attainment.');
+      return false;
+    }
+    return true;
+  };
+
+  // Trigger duplicate check & OTP dispatch
+  const handleProceedToOtp = async () => {
+    if (!validateStep1()) {
+      goToStep(1);
       return;
     }
+    if (!validateStep2()) {
+      goToStep(2);
+      return;
+    }
+
+    const trimmedEmail = email.trim();
+    const trimmedPhone = phone.trim();
 
     setLoading(true);
     try {
@@ -159,7 +234,7 @@ export default function RegisterScreen() {
       if (res.otp_preview) {
         setOtpPreview(res.otp_preview);
       }
-      setStep('otp');
+      goToStep(4);
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Network error occurred.');
     } finally {
@@ -192,7 +267,7 @@ export default function RegisterScreen() {
         .map((s) => s.trim())
         .filter(Boolean);
       const splitList = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
-      const mobileNumber = role === 'jobseeker' ? normalizePhilippineMobile(phone) : phone.trim();
+      const mobileNumber = normalizePhilippineMobile(phone);
 
       const regRes = await register({
         first_name: firstName.trim(),
@@ -208,75 +283,70 @@ export default function RegisterScreen() {
         password,
         password_confirmation: passwordConfirmation,
         skills: skillsArray,
-        ...(role === 'jobseeker' ? {
-          birth_date: birthDate,
-          birthDate,
-          sex,
-          civil_status: civilStatus,
-          civilStatus,
-          citizenship: citizenship.trim(),
-          employment_status: employmentStatus,
-          address: {
-            street: street.trim(),
-            barangay: barangay.trim(),
-            city: city.trim(),
-            province: province.trim(),
-            zip: postalCode.trim(),
-            postal_code: postalCode.trim(),
-            country: 'Philippines',
-            full: [street.trim(), barangay.trim(), city.trim(), province.trim()].filter(Boolean).join(', '),
-          },
-          education: {
-            level: educationLevel,
-            course: educationCourse.trim(),
-            school: educationSchool.trim(),
-            year_graduated: educationYear.trim(),
-          },
-          work_experience: {
-            company: workCompany.trim(),
-            position: workPosition.trim(),
-            duration: workDuration.trim(),
-            description: workDescription.trim(),
-            summary: bio.trim(),
-          },
-          eligibility: {
-            civil_service: civilService.trim(),
-            prc_license: prcLicense.trim(),
-            tesda_nc: tesdaNc.trim(),
-            driver_license: driverLicense.trim(),
-          },
-          language_proficiency: splitList(languagesStr),
-          skills_century: splitList(centurySkillsStr),
-          skills_informal_tech: splitList(informalSkillsStr),
-          occupation1: occupation1.trim(),
-          occupation2: occupation2.trim(),
-          occupation3: occupation3.trim(),
-          industry1: industry1.trim(),
-          industry2: industry2.trim(),
-          industry3: industry3.trim(),
-          preferred_location: preferredLocation.trim(),
-          salary_min: salaryMin.trim(),
-          salary_max: salaryMax.trim(),
-          is_4ps: is4ps,
-          household_id: householdId.trim(),
-          is_ofw: isOfw,
-          is_pwd: isPwd,
-          pwd_type: pwdType.trim(),
-          is_lgbtq: isLgbtq,
-          is_senior_citizen: isSeniorCitizen,
-          is_immigrant: isImmigrant,
-          immigrant_origin: immigrantOrigin.trim(),
-          region: 'Region VII - Central Visayas',
-        } : {}),
-        ...(role === 'employer' ? { company_name: companyName.trim() } : {}),
+        birth_date: birthDate,
+        birthDate,
+        sex,
+        civil_status: civilStatus,
+        civilStatus,
+        citizenship: citizenship.trim(),
+        employment_status: employmentStatus,
+        address: {
+          street: street.trim(),
+          barangay: barangay.trim(),
+          city: city.trim(),
+          province: province.trim(),
+          zip: postalCode.trim(),
+          postal_code: postalCode.trim(),
+          country: 'Philippines',
+          full: [street.trim(), barangay.trim(), city.trim(), province.trim()].filter(Boolean).join(', '),
+        },
+        education: {
+          level: educationLevel,
+          course: educationCourse.trim(),
+          school: educationSchool.trim(),
+          year_graduated: educationYear.trim(),
+        },
+        work_experience: {
+          company: workCompany.trim(),
+          position: workPosition.trim(),
+          duration: workDuration.trim(),
+          description: workDescription.trim(),
+          summary: bio.trim(),
+        },
+        eligibility: {
+          civil_service: civilService.trim(),
+          prc_license: prcLicense.trim(),
+          tesda_nc: tesdaNc.trim(),
+          driver_license: driverLicense.trim(),
+        },
+        language_proficiency: splitList(languagesStr),
+        skills_century: splitList(centurySkillsStr),
+        skills_informal_tech: splitList(informalSkillsStr),
+        occupation1: occupation1.trim(),
+        occupation2: occupation2.trim(),
+        occupation3: occupation3.trim(),
+        industry1: industry1.trim(),
+        industry2: industry2.trim(),
+        industry3: industry3.trim(),
+        preferred_location: preferredLocation.trim(),
+        salary_min: salaryMin.trim(),
+        salary_max: salaryMax.trim(),
+        is_4ps: is4ps,
+        household_id: householdId.trim(),
+        is_ofw: isOfw,
+        is_pwd: isPwd,
+        pwd_type: pwdType.trim(),
+        is_lgbtq: isLgbtq,
+        is_senior_citizen: isSeniorCitizen,
+        is_immigrant: isImmigrant,
+        immigrant_origin: immigrantOrigin.trim(),
+        region: 'Region VII - Central Visayas',
       });
 
       if (regRes.success) {
         Alert.alert(
           'Welcome to TrabaGo!',
-          role === 'employer'
-            ? 'Your employer account has been created. Please complete your company profile and accreditation upload.'
-            : 'Your profile has been registered and contact verified! Complete your profile setup to unlock job applications.',
+          'Your profile has been registered and contact verified! Complete your profile setup to unlock job applications.',
           [
             {
               text: 'Setup Profile',
@@ -310,7 +380,8 @@ export default function RegisterScreen() {
     value: string,
     onChangeText: (text: string) => void,
     placeholder?: string,
-    multiline = false
+    multiline = false,
+    keyboardType: 'default' | 'numeric' | 'email-address' | 'phone-pad' = 'default'
   ) => (
     <View style={styles.fieldGroup}>
       <Text style={styles.label}>{label}</Text>
@@ -321,6 +392,7 @@ export default function RegisterScreen() {
         value={value}
         onChangeText={onChangeText}
         multiline={multiline}
+        keyboardType={keyboardType}
         textAlignVertical={multiline ? 'top' : 'center'}
       />
     </View>
@@ -356,82 +428,115 @@ export default function RegisterScreen() {
     </View>
   );
 
+  const currentStepInfo = WIZARD_STEPS[wizardStep - 1];
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled">
         <View style={styles.card}>
-          
           {/* Header */}
           <View style={styles.headerBox}>
             <View style={styles.logoBadge}>
-              <Ionicons name={step === 'otp' ? 'shield-checkmark' : 'person-add'} size={24} color={COLORS.primary} />
+              <Ionicons name={wizardStep === 4 ? 'shield-checkmark' : 'person-add'} size={24} color={COLORS.primary} />
             </View>
-            <Text style={styles.cardTitle}>
-              {step === 'otp' ? 'Verify Contact Info' : 'Create TrabaGo Account'}
-            </Text>
+            <Text style={styles.stepCounterText}>STEP {wizardStep} OF {WIZARD_STEPS.length}</Text>
+            <Text style={styles.cardTitle}>{currentStepInfo.title}</Text>
             <Text style={styles.cardSubtitle}>
-              {step === 'otp'
+              {wizardStep === 4
                 ? `Enter the 6-digit verification code sent to ${email.trim() || phone.trim()}`
-                : 'Connect with the Cebu City DMDP network for employment matching and corporate accreditation.'}
+                : wizardStep === 3
+                  ? 'Optional details to boost AI job matching — you can skip or update these anytime in your Profile.'
+                  : wizardStep === 2
+                    ? 'Tell us where you live and your educational background for local Cebu City matching.'
+                    : 'Create your Cebu City DMDP Jobseeker profile to apply for openings and enroll in training.'}
             </Text>
           </View>
 
-          {/* Role Switcher (Step 1 only) */}
-          {step === 'form' && (
-            <View style={styles.roleContainer}>
-              <TouchableOpacity
-                style={[styles.roleTab, role === 'jobseeker' && styles.roleTabActive]}
-                activeOpacity={0.88}
-                onPress={() => setRole('jobseeker')}>
-                <Ionicons
-                  name="person"
-                  size={16}
-                  color={role === 'jobseeker' ? COLORS.primaryDark : COLORS.slate500}
-                />
-                <Text style={[styles.roleTabText, role === 'jobseeker' && styles.roleTabTextActive]}>
-                  Jobseeker
-                </Text>
-              </TouchableOpacity>
+          {/* Visual Step Progress Indicator */}
+          <View style={styles.stepperRow}>
+            {WIZARD_STEPS.map((s) => {
+              const completed = s.id < wizardStep;
+              const active = s.id === wizardStep;
+              return (
+                <View key={s.id} style={styles.stepperItem}>
+                  <View
+                    style={[
+                      styles.stepperBar,
+                      (completed || active) && styles.stepperBarActive,
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.stepperLabel,
+                      active && styles.stepperLabelActive,
+                      completed && styles.stepperLabelCompleted,
+                    ]}
+                    numberOfLines={1}>
+                    {s.short}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
 
-              <TouchableOpacity
-                style={[styles.roleTab, role === 'employer' && styles.roleTabActive]}
-                activeOpacity={0.88}
-                onPress={() => setRole('employer')}>
-                <Ionicons
-                  name="business"
-                  size={16}
-                  color={role === 'employer' ? COLORS.primaryDark : COLORS.slate500}
-                />
-                <Text style={[styles.roleTabText, role === 'employer' && styles.roleTabTextActive]}>
-                  Employer
-                </Text>
-              </TouchableOpacity>
+          {/* Jobseeker-Only Portal Notice (Step 1 only) */}
+          {wizardStep === 1 && (
+            <View style={styles.roleNoticeBadge}>
+              <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
+              <Text style={styles.roleNoticeText}>
+                Jobseeker Registration: Employers, Trainers, and DMDP Staff must register via the Web Portal.
+              </Text>
             </View>
           )}
 
-          {/* STEP 1: Registration Form */}
-          {step === 'form' && (
+          {/* STEP 1: Account & Personal Info */}
+          {wizardStep === 1 && (
             <>
-              {/* Employer Company Name */}
-              {role === 'employer' && (
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Company / Organization Name *</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="e.g. Cebu Pacific Logistics Corp."
-                    placeholderTextColor={COLORS.slate400}
-                    value={companyName}
-                    onChangeText={setCompanyName}
-                  />
+              <TouchableOpacity
+                onPress={handleOcrScan}
+                disabled={ocrLoading}
+                activeOpacity={0.8}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: '#ECFDF5',
+                  borderColor: '#A7F3D0',
+                  borderWidth: 1,
+                  borderRadius: 14,
+                  padding: 12,
+                  marginBottom: 14,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}>
+                  <Ionicons name="scan-outline" size={22} color="#059669" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontWeight: '700', color: '#065F46', fontSize: 13 }}>
+                      Auto-Fill with Valid ID (OCR)
+                    </Text>
+                    <Text style={{ color: '#047857', fontSize: 11, marginTop: 2 }}>
+                      Upload a photo of your Government ID to auto-populate Name, DOB & Sex
+                    </Text>
+                  </View>
                 </View>
-              )}
+                {ocrLoading ? (
+                  <ActivityIndicator size="small" color="#059669" />
+                ) : (
+                  <View style={{ backgroundColor: '#059669', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}>
+                    <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 11 }}>Scan ID</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
 
-              {/* Name Fields */}
               <View style={styles.row}>
                 <View style={[styles.fieldGroup, { flex: 1 }]}>
-                  <Text style={styles.label}>{role === 'employer' ? 'Contact First Name *' : 'First Name *'}</Text>
+                  <Text style={styles.label}>First Name *</Text>
                   <TextInput
                     style={styles.input}
                     placeholder="Juan"
@@ -452,7 +557,8 @@ export default function RegisterScreen() {
                 </View>
               </View>
 
-              {/* Email */}
+              {renderField('Middle Name', middleName, setMiddleName, 'Optional')}
+
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Email Address *</Text>
                 <TextInput
@@ -463,15 +569,15 @@ export default function RegisterScreen() {
                   onChangeText={setEmail}
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoCorrect={false}
                 />
               </View>
 
-              {/* Mobile Phone */}
               <View style={styles.fieldGroup}>
-                <Text style={styles.label}>{role === 'jobseeker' ? '+63 Mobile Phone Number *' : 'Mobile Phone Number'}</Text>
+                <Text style={styles.label}>+63 Mobile Phone Number *</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder={role === 'jobseeker' ? '9123456789' : '09123456789'}
+                  placeholder="9123456789"
                   placeholderTextColor={COLORS.slate400}
                   value={phone}
                   onChangeText={setPhone}
@@ -479,115 +585,199 @@ export default function RegisterScreen() {
                 />
               </View>
 
-              {/* Jobseeker fields aligned with the web registration form */}
-              {role === 'jobseeker' && (
-                <View style={styles.profileFields}>
-                  <Text style={styles.profileSectionTitle}>Personal Information</Text>
-                  {renderField('Middle Name', middleName, setMiddleName, 'Optional')}
-                  {renderField('Birth Date * (YYYY-MM-DD)', birthDate, setBirthDate, '1998-05-20')}
-                  {renderChoices('Sex *', ['Male', 'Female', 'Prefer not to say'], sex, setSex)}
-                  {renderChoices('Civil Status *', ['Single', 'Married', 'Divorced', 'Widowed'], civilStatus, setCivilStatus)}
-                  {renderField('Citizenship *', citizenship, setCitizenship, 'Filipino')}
-                  {renderChoices('Employment Status *', ['Unemployed', 'Fresh Graduate', 'Employed', 'Underemployed', 'Self-employed'], employmentStatus, setEmploymentStatus)}
-
-                  <Text style={styles.profileSectionTitle}>Current Residence</Text>
-                  {renderField('Street / House / Building', street, setStreet, 'Optional')}
-                  {renderField('Barangay *', barangay, setBarangay, 'Your barangay')}
-                  {renderField('City / Municipality *', city, setCity, 'Cebu City')}
-                  {renderField('Province *', province, setProvince, 'Cebu')}
-                  {renderField('Postal Code', postalCode, setPostalCode, '6000')}
-
-                  <Text style={styles.profileSectionTitle}>Education & Skills</Text>
-                  {renderChoices('Highest Educational Attainment *', ['Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate'], educationLevel, setEducationLevel)}
-                  {renderField('Course / Degree', educationCourse, setEducationCourse, 'e.g. BS Information Technology')}
-                  {renderField('School', educationSchool, setEducationSchool, 'School or training center')}
-                  {renderField('Year Graduated', educationYear, setEducationYear, '2024')}
-                  {renderField('Technical / Vocational Skills (comma-separated)', skillsStr, setSkillsStr, 'Customer Service, Excel, Welding')}
-                  {renderField('21st Century Skills (comma-separated)', centurySkillsStr, setCenturySkillsStr, 'Communication, Problem Solving')}
-                  {renderField('Informal Technical Skills (comma-separated)', informalSkillsStr, setInformalSkillsStr, 'Skills learned outside formal training')}
-                  {renderField('Languages (comma-separated)', languagesStr, setLanguagesStr, 'English, Filipino, Cebuano')}
-
-                  <Text style={styles.profileSectionTitle}>Work Experience & Eligibility</Text>
-                  {renderField('Most Recent Company', workCompany, setWorkCompany)}
-                  {renderField('Position', workPosition, setWorkPosition)}
-                  {renderField('Duration', workDuration, setWorkDuration, 'e.g. 2022-2024')}
-                  {renderField('Work Description', workDescription, setWorkDescription, 'Responsibilities and experience', true)}
-                  {renderField('Professional Summary', bio, setBio, 'Optional profile summary', true)}
-                  {renderField('Civil Service Eligibility', civilService, setCivilService)}
-                  {renderField('PRC License', prcLicense, setPrcLicense)}
-                  {renderField('TESDA NC', tesdaNc, setTesdaNc)}
-                  {renderField("Driver's License", driverLicense, setDriverLicense)}
-
-                  <Text style={styles.profileSectionTitle}>Job Preferences</Text>
-                  {renderField('Preferred Occupation 1', occupation1, setOccupation1)}
-                  {renderField('Preferred Occupation 2', occupation2, setOccupation2)}
-                  {renderField('Preferred Occupation 3', occupation3, setOccupation3)}
-                  {renderField('Preferred Industry 1', industry1, setIndustry1)}
-                  {renderField('Preferred Industry 2', industry2, setIndustry2)}
-                  {renderField('Preferred Industry 3', industry3, setIndustry3)}
-                  {renderField('Preferred Work Location', preferredLocation, setPreferredLocation, 'Cebu City')}
-                  {renderField('Minimum Monthly Salary (PHP)', salaryMin, setSalaryMin, '15000')}
-                  {renderField('Maximum Monthly Salary (PHP)', salaryMax, setSalaryMax, '25000')}
-
-                  <Text style={styles.profileSectionTitle}>Social Support & Classification</Text>
-                  {renderToggle('4Ps Beneficiary', is4ps, setIs4ps)}
-                  {is4ps && renderField('4Ps Household ID', householdId, setHouseholdId)}
-                  {renderToggle('OFW Returnee', isOfw, setIsOfw)}
-                  {renderToggle('Person with Disability (PWD)', isPwd, setIsPwd)}
-                  {isPwd && renderField('PWD Type', pwdType, setPwdType, 'Optional')}
-                  {renderToggle('LGBTQ+ Community Member', isLgbtq, setIsLgbtq)}
-                  {renderToggle('Senior Citizen', isSeniorCitizen, setIsSeniorCitizen)}
-                  {renderToggle('Immigrant / Migrant Worker', isImmigrant, setIsImmigrant)}
-                  {isImmigrant && renderField('Country / Province of Origin', immigrantOrigin, setImmigrantOrigin)}
-                </View>
-              )}
+              {renderField('Birth Date * (YYYY-MM-DD)', birthDate, setBirthDate, '1998-05-20')}
+              {renderChoices('Sex *', ['Male', 'Female', 'Prefer not to say'], sex, setSex)}
+              {renderChoices('Civil Status *', ['Single', 'Married', 'Divorced', 'Widowed'], civilStatus, setCivilStatus)}
+              {renderField('Citizenship *', citizenship, setCitizenship, 'Filipino')}
+              {renderChoices('Employment Status *', ['Unemployed', 'Fresh Graduate', 'Employed', 'Underemployed', 'Self-employed'], employmentStatus, setEmploymentStatus)}
 
               {/* Password */}
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Password (Min 8 chars) *</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="••••••••"
-                  placeholderTextColor={COLORS.slate400}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                />
+                <View style={styles.passwordWrap}>
+                  <TextInput
+                    style={styles.passwordInput}
+                    placeholder="••••••••"
+                    placeholderTextColor={COLORS.slate400}
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry={!showPassword}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={19}
+                      color={COLORS.slate400}
+                    />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {/* Password Confirmation */}
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Confirm Password *</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="••••••••"
-                  placeholderTextColor={COLORS.slate400}
-                  value={passwordConfirmation}
-                  onChangeText={setPasswordConfirmation}
-                  secureTextEntry
-                />
+                <View style={styles.passwordWrap}>
+                  <TextInput
+                    style={styles.passwordInput}
+                    placeholder="••••••••"
+                    placeholderTextColor={COLORS.slate400}
+                    value={passwordConfirmation}
+                    onChangeText={setPasswordConfirmation}
+                    secureTextEntry={!showPassword}
+                  />
+                </View>
               </View>
 
-              {/* Proceed to OTP Button */}
               <TouchableOpacity
                 style={styles.submitBtn}
                 activeOpacity={0.88}
-                onPress={handleProceedToOtp}
-                disabled={loading}>
-                {loading ? (
-                  <ActivityIndicator color={COLORS.white} />
-                ) : (
-                  <View style={styles.btnRow}>
-                    <Text style={styles.submitBtnText}>Verify via OTP</Text>
-                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
-                  </View>
-                )}
+                onPress={() => {
+                  if (validateStep1()) {
+                    goToStep(2);
+                  }
+                }}>
+                <View style={styles.btnRow}>
+                  <Text style={styles.submitBtnText}>Continue to Residence & Education</Text>
+                  <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                </View>
               </TouchableOpacity>
             </>
           )}
 
-          {/* STEP 2: OTP Verification */}
-          {step === 'otp' && (
+          {/* STEP 2: Residence, Education & Skills */}
+          {wizardStep === 2 && (
+            <>
+              <View style={styles.profileFields}>
+                <Text style={styles.profileSectionTitle}>Current Residence</Text>
+                {renderField('Barangay *', barangay, setBarangay, 'e.g. Lahug, Guadalupe, Mabolo')}
+                {renderField('Street / House / Building', street, setStreet, 'Optional')}
+                <View style={styles.row}>
+                  <View style={{ flex: 1 }}>
+                    {renderField('City / Municipality *', city, setCity, 'Cebu City')}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    {renderField('Province *', province, setProvince, 'Cebu')}
+                  </View>
+                </View>
+                {renderField('Postal Code', postalCode, setPostalCode, '6000', false, 'numeric')}
+
+                <Text style={styles.profileSectionTitle}>Education & Skills</Text>
+                {renderChoices('Highest Educational Attainment *', ['Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate'], educationLevel, setEducationLevel)}
+                {renderField('Course / Degree', educationCourse, setEducationCourse, 'e.g. BS Information Technology')}
+                {renderField('School', educationSchool, setEducationSchool, 'School or training center')}
+                {renderField('Year Graduated', educationYear, setEducationYear, '2024', false, 'numeric')}
+                {renderField('Technical / Vocational Skills (comma-separated)', skillsStr, setSkillsStr, 'Customer Service, Excel, Welding')}
+                {renderField('21st Century Skills (comma-separated)', centurySkillsStr, setCenturySkillsStr, 'Communication, Problem Solving')}
+                {renderField('Informal Technical Skills (comma-separated)', informalSkillsStr, setInformalSkillsStr, 'Skills learned outside formal training')}
+                {renderField('Languages (comma-separated)', languagesStr, setLanguagesStr, 'English, Filipino, Cebuano')}
+              </View>
+
+              <View style={styles.wizardNavRow}>
+                <TouchableOpacity
+                  style={styles.wizardBackBtn}
+                  activeOpacity={0.85}
+                  onPress={() => goToStep(1)}>
+                  <Ionicons name="arrow-back" size={16} color={COLORS.navy} />
+                  <Text style={styles.wizardBackBtnText}>Back</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.submitBtn, styles.wizardNextBtn]}
+                  activeOpacity={0.88}
+                  onPress={() => {
+                    if (validateStep2()) {
+                      goToStep(3);
+                    }
+                  }}>
+                  <View style={styles.btnRow}>
+                    <Text style={styles.submitBtnText}>Next: Preferences</Text>
+                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                  </View>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+
+          {/* STEP 3: Optional Career, Licenses & Social Support */}
+          {wizardStep === 3 && (
+            <>
+              <View style={styles.optionalBanner}>
+                <Ionicons name="sparkles-outline" size={16} color={COLORS.emerald700} />
+                <Text style={styles.optionalBannerText}>
+                  All fields below are optional. You can skip right ahead and tap "Verify via OTP" anytime.
+                </Text>
+              </View>
+
+              <View style={styles.profileFields}>
+                <Text style={styles.profileSectionTitle}>Work Experience & Eligibility</Text>
+                {renderField('Most Recent Company', workCompany, setWorkCompany)}
+                {renderField('Position', workPosition, setWorkPosition)}
+                {renderField('Duration', workDuration, setWorkDuration, 'e.g. 2022-2024')}
+                {renderField('Work Description', workDescription, setWorkDescription, 'Responsibilities and experience', true)}
+                {renderField('Professional Summary', bio, setBio, 'Optional profile summary', true)}
+                {renderField('Civil Service Eligibility', civilService, setCivilService)}
+                {renderField('PRC License', prcLicense, setPrcLicense)}
+                {renderField('TESDA NC', tesdaNc, setTesdaNc)}
+                {renderField("Driver's License", driverLicense, setDriverLicense)}
+
+                <Text style={styles.profileSectionTitle}>Job Preferences</Text>
+                {renderField('Preferred Occupation 1', occupation1, setOccupation1)}
+                {renderField('Preferred Occupation 2', occupation2, setOccupation2)}
+                {renderField('Preferred Occupation 3', occupation3, setOccupation3)}
+                {renderField('Preferred Industry 1', industry1, setIndustry1)}
+                {renderField('Preferred Industry 2', industry2, setIndustry2)}
+                {renderField('Preferred Industry 3', industry3, setIndustry3)}
+                {renderField('Preferred Work Location', preferredLocation, setPreferredLocation, 'Cebu City')}
+                <View style={styles.row}>
+                  <View style={{ flex: 1 }}>
+                    {renderField('Min Salary (PHP)', salaryMin, setSalaryMin, '15000', false, 'numeric')}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    {renderField('Max Salary (PHP)', salaryMax, setSalaryMax, '25000', false, 'numeric')}
+                  </View>
+                </View>
+
+                <Text style={styles.profileSectionTitle}>Social Support & Classification</Text>
+                {renderToggle('4Ps Beneficiary', is4ps, setIs4ps)}
+                {is4ps && renderField('4Ps Household ID', householdId, setHouseholdId)}
+                {renderToggle('OFW Returnee', isOfw, setIsOfw)}
+                {renderToggle('Person with Disability (PWD)', isPwd, setIsPwd)}
+                {isPwd && renderField('PWD Type', pwdType, setPwdType, 'Optional')}
+                {renderToggle('LGBTQ+ Community Member', isLgbtq, setIsLgbtq)}
+                {renderToggle('Senior Citizen', isSeniorCitizen, setIsSeniorCitizen)}
+                {renderToggle('Immigrant / Migrant Worker', isImmigrant, setIsImmigrant)}
+                {isImmigrant && renderField('Country / Province of Origin', immigrantOrigin, setImmigrantOrigin)}
+              </View>
+
+              <View style={styles.wizardNavRow}>
+                <TouchableOpacity
+                  style={styles.wizardBackBtn}
+                  activeOpacity={0.85}
+                  onPress={() => goToStep(2)}>
+                  <Ionicons name="arrow-back" size={16} color={COLORS.navy} />
+                  <Text style={styles.wizardBackBtnText}>Back</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.submitBtn, styles.wizardNextBtn]}
+                  activeOpacity={0.88}
+                  onPress={handleProceedToOtp}
+                  disabled={loading}>
+                  {loading ? (
+                    <ActivityIndicator color={COLORS.white} />
+                  ) : (
+                    <View style={styles.btnRow}>
+                      <Text style={styles.submitBtnText}>Verify via OTP</Text>
+                      <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+
+          {/* STEP 4: OTP Verification */}
+          {wizardStep === 4 && (
             <View style={styles.otpContainer}>
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>6-Digit Verification Code *</Text>
@@ -639,7 +829,7 @@ export default function RegisterScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  onPress={() => setStep('form')}
+                  onPress={() => goToStep(1)}
                   style={styles.backEditBtn}>
                   <Text style={styles.backEditText}>Edit Information</Text>
                 </TouchableOpacity>
@@ -708,36 +898,24 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xs,
     lineHeight: 18,
   },
-  roleContainer: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: BORDER_RADIUS.lg,
-    padding: 4,
-    marginBottom: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  roleTab: {
-    flex: 1,
+  roleNoticeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primaryUltraLight,
     paddingVertical: 10,
-    borderRadius: BORDER_RADIUS.md,
-    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: BORDER_RADIUS.lg,
+    marginBottom: SPACING.lg,
+    borderWidth: 1,
+    borderColor: COLORS.primaryBorder,
   },
-  roleTabActive: {
-    backgroundColor: COLORS.white,
-    ...SHADOWS.sm,
-  },
-  roleTabText: {
-    fontSize: 13,
+  roleNoticeText: {
+    flex: 1,
+    fontSize: 11,
     fontWeight: '600',
-    color: COLORS.slate500,
-  },
-  roleTabTextActive: {
     color: COLORS.primaryDark,
-    fontWeight: '800',
+    lineHeight: 15,
   },
   row: {
     flexDirection: 'row',
@@ -909,5 +1087,104 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: COLORS.primary,
+  },
+  stepCounterText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.primary,
+    letterSpacing: 1,
+    marginBottom: 4,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    gap: SPACING.xs,
+    marginBottom: SPACING.lg,
+  },
+  stepperItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  stepperBar: {
+    width: '100%',
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.slate200,
+    marginBottom: 5,
+  },
+  stepperBarActive: {
+    backgroundColor: COLORS.primary,
+  },
+  stepperLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORS.slate400,
+  },
+  stepperLabelActive: {
+    color: COLORS.navy,
+    fontWeight: '800',
+  },
+  stepperLabelCompleted: {
+    color: COLORS.primaryDark,
+  },
+  passwordWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: BORDER_RADIUS.lg,
+    paddingHorizontal: SPACING.md,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: COLORS.navy,
+  },
+  wizardNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: SPACING.md,
+  },
+  wizardBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 14,
+    borderRadius: BORDER_RADIUS.xl,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  wizardBackBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.navy,
+  },
+  wizardNextBtn: {
+    flex: 1,
+    marginTop: 0,
+  },
+  optionalBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.emerald50,
+    borderWidth: 1,
+    borderColor: COLORS.emerald200,
+    borderRadius: BORDER_RADIUS.lg,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: SPACING.md,
+  },
+  optionalBannerText: {
+    flex: 1,
+    fontSize: 12,
+    color: COLORS.emerald800,
+    fontWeight: '600',
+    lineHeight: 17,
   },
 });

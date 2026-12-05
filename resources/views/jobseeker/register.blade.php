@@ -305,6 +305,25 @@
                 </div>
 
                 <div class="p-6 sm:p-8 space-y-5">
+                    <!-- OCR ID Auto-Fill Banner -->
+                    <div class="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="space-y-1">
+                            <p class="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                                <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                                Fast Auto-Fill via Government ID (OCR)
+                            </p>
+                            <p class="text-xs text-slate-600">Upload a clear photo of your valid ID to automatically scan and populate your Name, Birth Date, and Sex.</p>
+                            <p id="ocrScanStatus" class="text-xs font-semibold hidden"></p>
+                        </div>
+                        <div class="shrink-0 flex items-center gap-2">
+                            <input type="file" id="ocrIdFileInput" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                            <button type="button" id="ocrScanBtn"
+                                class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-xs font-bold shadow-sm transition">
+                                Scan ID with OCR
+                            </button>
+                        </div>
+                    </div>
+
                     <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                         <!-- First Name -->
                         <div>
@@ -612,8 +631,8 @@
                     <div>
                         <div class="flex items-center justify-between mb-2">
                             <div>
-                                <h3 class="text-sm font-bold text-slate-900">1. 21st Century Core Skills <span class="text-rose-500" aria-hidden="true">*</span></h3>
-                                <p class="text-xs text-slate-500">Choose the soft skills and capabilities you excel at (pick up to 5)</p>
+                                <h3 class="text-sm font-bold text-slate-900">1. 21st Century Core Skills <span class="text-slate-400 font-normal text-xs">(Optional)</span></h3>
+                                <p class="text-xs text-slate-500">Optionally choose soft skills and capabilities you excel at (up to 5). Job matching is based on your preferred position.</p>
                             </div>
                             <span id="centuryCountBadge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">0 / 5 selected</span>
                         </div>
@@ -1458,15 +1477,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         if (step === 5) {
-            const checked = c.querySelectorAll('.century-checkbox:checked').length;
-            const err = document.getElementById('centuryError');
-            if (checked === 0) {
-                isValid = false;
-                err?.classList.remove('hidden');
-                if (!firstInvalid) firstInvalid = c.querySelector('.century-checkbox');
-            } else {
-                err?.classList.add('hidden');
-            }
+            // 21st Century Skills section is optional during registration
+            document.getElementById('centuryError')?.classList.add('hidden');
         }
 
         if (step === 3) {
@@ -1624,6 +1636,62 @@ document.addEventListener('DOMContentLoaded', function() {
             agePreview.textContent = `${age} years old`;
             agePreview.className = 'text-[11px] text-emerald-700 font-medium mt-1 block';
             this.classList.remove('border-rose-400');
+        }
+    });
+
+    // ---------- OCR ID Auto-Fill during Registration ----------
+    const ocrScanBtn = document.getElementById('ocrScanBtn');
+    const ocrIdFileInput = document.getElementById('ocrIdFileInput');
+    const ocrScanStatus = document.getElementById('ocrScanStatus');
+    ocrScanBtn?.addEventListener('click', () => ocrIdFileInput?.click());
+    ocrIdFileInput?.addEventListener('change', async function() {
+        const file = this.files?.[0];
+        if (!file) return;
+        const formData = new FormData();
+        formData.append('id_image', file);
+        const csrfToken = document.querySelector('input[name="_token"]')?.value || '';
+        if (ocrScanStatus) {
+            ocrScanStatus.textContent = 'Scanning ID with OCR... Please wait.';
+            ocrScanStatus.className = 'text-xs font-semibold text-emerald-700 mt-1';
+        }
+        ocrScanBtn.disabled = true;
+        try {
+            const resp = await fetch('{{ route("jobseeker.register.ocr_scan") }}', {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                body: formData,
+            });
+            const data = await resp.json();
+            if (resp.ok && data.fields) {
+                const setVal = (id, val) => {
+                    const el = document.getElementById(id);
+                    if (el && val) {
+                        el.value = val;
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                        el.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                };
+                setVal('first_name', data.fields.first_name);
+                setVal('middle_name', data.fields.middle_name);
+                setVal('last_name', data.fields.last_name);
+                setVal('birth_date', data.fields.birth_date);
+                setVal('sex', data.fields.sex);
+                if (ocrScanStatus) {
+                    ocrScanStatus.textContent = data.message || 'ID scanned successfully!';
+                    ocrScanStatus.className = 'text-xs font-semibold text-emerald-700 mt-1';
+                }
+            } else if (ocrScanStatus) {
+                ocrScanStatus.textContent = data.message || 'Could not extract details. Please fill them manually.';
+                ocrScanStatus.className = 'text-xs font-semibold text-amber-700 mt-1';
+            }
+        } catch (err) {
+            if (ocrScanStatus) {
+                ocrScanStatus.textContent = 'OCR service unavailable. Please enter your details manually.';
+                ocrScanStatus.className = 'text-xs font-semibold text-amber-700 mt-1';
+            }
+        } finally {
+            ocrScanBtn.disabled = false;
+            this.value = '';
         }
     });
 

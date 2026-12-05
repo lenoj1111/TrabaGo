@@ -227,7 +227,7 @@ class JobseekerPortalController extends Controller
         $hasSavedResume = $jobseeker->hasDocument('resume');
         $userSkills = $this->matchingService->getJobseekerSkills($jobseeker);
         $jobSkills = $this->matchingService->getJobSkills($job);
-        $match = $this->matchingService->calculateMatch($userSkills, $jobSkills);
+        $match = $this->matchingService->matchJobForJobseeker($job, $jobseeker);
 
         // THE FIX: Check the application and ignore if it's a resigned hire
         $app = JobApplication::where('jobseeker_id', $jobseeker->jobseeker_id)

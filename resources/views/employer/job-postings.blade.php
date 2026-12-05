@@ -84,13 +84,22 @@ $techSkills = ['Carpentry', 'Plumbing', 'Photography', 'Masonry', 'Driving', 'Ha
             </div>
 
             @if($employer->is_accredited || ($accreditation && $accreditation->status === 'admin_approved'))
-            <button @click="openCreate()"
-                class="shrink-0 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 px-6 py-3.5 text-xs font-black text-white shadow-lg shadow-emerald-600/30 transition-all hover:scale-105">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
-                </svg>
-                Create New Job Posting
-            </button>
+            <div class="shrink-0 flex flex-wrap items-center gap-2.5">
+                <button type="button" @click="openCsvModal()"
+                    class="inline-flex items-center gap-2 rounded-2xl bg-white/10 hover:bg-white/20 border border-emerald-400/40 px-5 py-3.5 text-xs font-black text-emerald-200 transition-all">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    Bulk CSV Upload
+                </button>
+                <button @click="openCreate()"
+                    class="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 px-6 py-3.5 text-xs font-black text-white shadow-lg shadow-emerald-600/30 transition-all hover:scale-105">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" />
+                    </svg>
+                    Create New Job Posting
+                </button>
+            </div>
             @else
             <a href="{{ route('employer.accreditation') }}"
                 class="shrink-0 inline-flex items-center gap-2 rounded-2xl bg-amber-100 border border-amber-200 text-amber-800 px-6 py-3.5 text-xs font-black shadow-sm hover:bg-amber-200 transition-all">
@@ -185,11 +194,16 @@ $techSkills = ['Carpentry', 'Plumbing', 'Photography', 'Masonry', 'Driving', 'Ha
                     <tbody class="divide-y divide-slate-100 font-medium text-slate-700">
                         @forelse($jobs as $job)
                         <tr class="hover:bg-slate-50/80 transition-colors">
-                            <td class="py-4 px-3">
+                            <td class="py-4 px-3 max-w-sm">
                                 <a href="{{ route('employer.job-postings.show', $job->job_id) }}" class="text-left group focus:outline-none">
                                     <span class="font-bold text-slate-900 group-hover:text-emerald-700 transition-colors block text-sm">{{ $job->title }}</span>
-                                    <span class="text-[11px] text-slate-400 line-clamp-1 max-w-sm">{{ $job->description }}</span>
                                 </a>
+                                <x-truncated-text
+                                    :text="$job->description ?? ''"
+                                    :limit="110"
+                                    textClass="text-[11px] text-slate-400 leading-snug"
+                                    buttonClass="text-emerald-600 hover:text-emerald-700 font-bold text-[11px] ml-1"
+                                />
                             </td>
                             <td class="py-4 px-3 font-bold text-slate-900">
                                 <span class="inline-flex items-center gap-1.5">
@@ -821,6 +835,47 @@ $techSkills = ['Carpentry', 'Plumbing', 'Photography', 'Masonry', 'Driving', 'Ha
         </div>
     </div>
 
+    <!-- 6. Bulk CSV Upload Modal -->
+    <div x-show="csvModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div @click.away="csvModal = false" class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5">
+            <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+                <div>
+                    <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">Batch Job Creation</span>
+                    <h3 class="text-xl font-black text-slate-900 mt-0.5">Bulk CSV Job Postings Upload</h3>
+                    <p class="text-xs text-slate-500 mt-1">Upload a CSV file to scan and automatically generate multiple job postings at once.</p>
+                </div>
+                <button type="button" @click="csvModal = false" class="text-slate-400 hover:text-slate-700 text-2xl font-bold">&times;</button>
+            </div>
+
+            <div class="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 text-xs text-slate-700 space-y-2">
+                <p class="font-bold text-emerald-900">Required CSV Columns: <code class="bg-white px-1.5 py-0.5 rounded">title</code>, <code class="bg-white px-1.5 py-0.5 rounded">description</code></p>
+                <p class="text-[11px] text-slate-600">Optional columns: <code class="bg-white px-1 rounded">job_type</code>, <code class="bg-white px-1 rounded">location</code>, <code class="bg-white px-1 rounded">salary_range</code>, <code class="bg-white px-1 rounded">vacancy_count</code>, <code class="bg-white px-1 rounded">valid_until</code>, <code class="bg-white px-1 rounded">qualifications</code>, <code class="bg-white px-1 rounded">skills</code>, <code class="bg-white px-1 rounded">benefits</code>, <code class="bg-white px-1 rounded">application_link</code> (HTTPS only).</p>
+                <a href="{{ route('employer.job-postings.csv_template') }}"
+                    class="inline-flex items-center gap-1.5 text-emerald-700 hover:text-emerald-800 font-extrabold underline">
+                    Download Sample CSV Template
+                </a>
+            </div>
+
+            <form method="POST" action="{{ route('employer.job-postings.bulk_csv') }}" enctype="multipart/form-data" class="space-y-4">
+                @csrf
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1.5" for="bulk_csv_file">Select CSV File (.csv)</label>
+                    <input type="file" id="bulk_csv_file" name="csv_file" accept=".csv,text/csv" required
+                        class="block w-full text-xs text-slate-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 border border-slate-200 rounded-xl p-1.5" />
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" @click="csvModal = false" class="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                        Cancel
+                    </button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md">
+                        Scan &amp; Import Postings
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- 5. Close Job Modal -->
     <div x-show="closeModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
         <div @click.away="closeModal = false" class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5">
@@ -914,6 +969,7 @@ $techSkills = ['Carpentry', 'Plumbing', 'Photography', 'Masonry', 'Driving', 'Ha
 
         return {
             createModal: hasCreateParam,
+            csvModal: false,
             editModal: editJobId ? true : false,
             deleteModal: false,
             closeModal: false,
@@ -930,6 +986,9 @@ $techSkills = ['Carpentry', 'Plumbing', 'Photography', 'Masonry', 'Driving', 'Ha
             },
             openCreate() {
                 this.createModal = true;
+            },
+            openCsvModal() {
+                this.csvModal = true;
             },
             openEdit(id) {
                 if (this.jobsMap[id]) {

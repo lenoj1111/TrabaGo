@@ -114,6 +114,8 @@ export interface UserProfile {
   accountStatus?: 'unverified' | 'pending_review' | 'verified' | string;
   is_profile_complete?: boolean;
   missing_requirements?: string[];
+  profile_photo?: string | null;
+  profile_photo_url?: string | null;
   avatar?: string | null;
 }
 

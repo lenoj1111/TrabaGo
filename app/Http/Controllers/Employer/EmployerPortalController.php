@@ -10,6 +10,8 @@ use App\Models\JobPosting;
 use App\Models\Notification;
 use App\Models\User;
 use App\Models\UserProfile;
+use App\Rules\SecureHttpsUrl;
+use App\Services\SubmissionScreeningService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -347,9 +349,19 @@ class EmployerPortalController extends Controller
             'accepts_disability' => 'nullable|boolean',
             'disability_type' => 'nullable|string|max:100',
             'resume_required' => 'nullable|boolean',
+            'application_link' => ['nullable', 'string', 'max:500', new SecureHttpsUrl()],
         ], [
             'valid_until.after_or_equal' => 'The valid until date cannot be in the past.',
         ]);
+
+        // AI-powered screening on job posting submission
+        $screening = app(SubmissionScreeningService::class)->screenJobPosting($request->all());
+        if (!$screening['passed']) {
+            return redirect()->back()
+                ->withErrors(['title' => implode(' ', $screening['flags'])])
+                ->with('error', 'Job posting blocked by AI screening: ' . implode(' ', $screening['flags']))
+                ->withInput();
+        }
 
         $job = JobPosting::create([
             'employer_id' => $employer->employer_id,
@@ -367,6 +379,9 @@ class EmployerPortalController extends Controller
             'accepts_disability' => $request->boolean('accepts_disability'),
             'disability_type' => $request->input('disability_type'),
             'resume_required' => $request->boolean('resume_required'),
+            'application_link' => $request->input('application_link'),
+            'ai_screening_status' => $screening['status'],
+            'ai_screening_notes' => empty($screening['flags']) ? null : implode('; ', $screening['flags']),
             'status' => 'pending',
             'created_by' => 'employer',
             'created_at' => now()->toDateString(),
@@ -387,6 +402,209 @@ class EmployerPortalController extends Controller
         return redirect()->route('employer.job-postings')->with('success', 'Job posting created successfully and forwarded to the Admin for approval.');
     }
 
+    /**
+     * Download a ready-to-fill CSV template for bulk job posting uploads.
+     */
+    public function downloadJobPostingsCsvTemplate()
+    {
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="trabago_bulk_job_postings_template.csv"',
+        ];
+
+        $callback = function () {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, [
+                'title',
+                'job_type',
+                'location',
+                'salary_range',
+                'vacancy_count',
+                'valid_until',
+                'description',
+                'qualifications',
+                'skills',
+                'benefits',
+                'application_link',
+            ]);
+            fputcsv($out, [
+                'Customer Service Representative',
+                'Full-time',
+                'IT Park, Cebu City',
+                'PHP 18,000 - 22,000',
+                '5',
+                now()->addMonths(2)->toDateString(),
+                'Assist walk-in and phone clients with inquiries, order tracking, and account support.',
+                'At least Senior High School graduate; good communication skills.',
+                'Customer Service, Communication, Computer Literacy',
+                'HMO, 13th Month Pay, Paid Leaves',
+                'https://example-company.com/careers',
+            ]);
+            fclose($out);
+        };
+
+        return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Bulk upload & scan a CSV file to automatically generate multiple job postings at once.
+     */
+    public function bulkUploadJobPostingsCsv(Request $request)
+    {
+        if (Auth::user() && !Auth::user()->is_approved) {
+            return redirect()->route('employer.job-postings')
+                ->with('error', 'Your employer account is pending approval. You must be approved before uploading job postings.');
+        }
+
+        $user = Auth::user();
+        $employer = $this->getOrCreateEmployer();
+        if (!$user || !$user->isAccountVerified() || !$this->employerIsAccredited($employer)) {
+            return redirect()->route('employer.accreditation')
+                ->with('error', 'You must be accredited before uploading bulk job postings.');
+        }
+
+        $request->validate([
+            'csv_file' => 'required|file|mimes:csv,txt|max:5120',
+        ], [
+            'csv_file.required' => 'Please select a CSV file to upload.',
+            'csv_file.mimes' => 'The uploaded file must be a valid .csv file.',
+        ]);
+
+        $file = $request->file('csv_file');
+        $handle = @fopen($file->getRealPath(), 'rb');
+        if ($handle === false) {
+            return redirect()->route('employer.job-postings')
+                ->with('error', 'Unable to read the uploaded CSV file.');
+        }
+
+        $rawHeaders = fgetcsv($handle);
+        if (!$rawHeaders || !is_array($rawHeaders)) {
+            fclose($handle);
+            return redirect()->route('employer.job-postings')
+                ->with('error', 'The CSV file is empty or missing a header row.');
+        }
+
+        // Strip UTF-8 BOM and normalize header names
+        $headers = array_map(function ($h) {
+            $h = preg_replace('/^\xEF\xBB\xBF/', '', (string) $h) ?? (string) $h;
+            return strtolower(trim(str_replace([' ', '-'], '_', $h)));
+        }, $rawHeaders);
+
+        if (!in_array('title', $headers, true) || !in_array('description', $headers, true)) {
+            fclose($handle);
+            return redirect()->route('employer.job-postings')
+                ->with('error', 'CSV header must include at least "title" and "description" columns.');
+        }
+
+        $companyAddress = $this->companyAddressFor($employer);
+        $screeningService = app(SubmissionScreeningService::class);
+        $httpsRule = new SecureHttpsUrl();
+
+        $createdCount = 0;
+        $skippedErrors = [];
+        $rowNumber = 1;
+
+        while (($row = fgetcsv($handle)) !== false) {
+            $rowNumber++;
+            if (count(array_filter($row, fn ($cell) => trim((string) $cell) !== '')) === 0) {
+                continue; // skip blank lines
+            }
+
+            $mapped = [];
+            foreach ($headers as $idx => $col) {
+                $mapped[$col] = isset($row[$idx]) ? trim((string) $row[$idx]) : '';
+            }
+
+            $title = $mapped['title'] ?? '';
+            $description = $mapped['description'] ?? '';
+
+            if ($title === '' || $description === '') {
+                $skippedErrors[] = "Row {$rowNumber}: Missing required title or description.";
+                continue;
+            }
+
+            $appLink = $mapped['application_link'] ?? ($mapped['link'] ?? '');
+            if ($appLink !== '') {
+                $linkError = null;
+                $httpsRule->validate('application_link', $appLink, function ($msg) use (&$linkError) {
+                    $linkError = $msg;
+                });
+                if ($linkError !== null) {
+                    $skippedErrors[] = "Row {$rowNumber} ('{$title}'): {$linkError}";
+                    continue;
+                }
+            }
+
+            $screening = $screeningService->screenJobPosting([
+                'title' => $title,
+                'description' => $description,
+                'qualifications' => $mapped['qualifications'] ?? '',
+            ]);
+            if (!$screening['passed']) {
+                $skippedErrors[] = "Row {$rowNumber} ('{$title}'): Blocked by AI screening — " . implode(' ', $screening['flags']);
+                continue;
+            }
+
+            $vacancies = max(1, (int) ($mapped['vacancy_count'] ?: 1));
+            $validUntil = $mapped['valid_until'] ?? '';
+            if ($validUntil === '' || strtotime($validUntil) === false || strtotime($validUntil) < strtotime('today')) {
+                $validUntil = now()->addMonths(2)->toDateString();
+            } else {
+                $validUntil = date('Y-m-d', strtotime($validUntil));
+            }
+
+            JobPosting::create([
+                'employer_id' => $employer->employer_id,
+                'title' => mb_substr($title, 0, 150),
+                'description' => $description,
+                'job_type' => mb_substr($mapped['job_type'] ?: 'Full-time', 0, 100),
+                'location' => mb_substr($mapped['location'] ?: ($companyAddress ?: 'Cebu City'), 0, 255),
+                'salary_range' => mb_substr($mapped['salary_range'] ?? '', 0, 150) ?: null,
+                'benefits' => $mapped['benefits'] ?: null,
+                'qualifications' => $mapped['qualifications'] ?: null,
+                'skills' => $mapped['skills'] ?: null,
+                'vacancy_count' => $vacancies,
+                'valid_until' => $validUntil,
+                'application_link' => $appLink ?: null,
+                'ai_screening_status' => $screening['status'],
+                'ai_screening_notes' => empty($screening['flags']) ? null : implode('; ', $screening['flags']),
+                'status' => 'pending',
+                'created_by' => 'employer',
+                'created_at' => now()->toDateString(),
+            ]);
+
+            $createdCount++;
+        }
+
+        fclose($handle);
+
+        if ($createdCount > 0) {
+            $admins = User::where('role', 'admin')->get();
+            foreach ($admins as $admin) {
+                Notification::create([
+                    'user_id' => $admin->user_id,
+                    'title' => 'Bulk Job Postings Pending Approval',
+                    'message' => "Employer {$employer->company_name} uploaded {$createdCount} job posting(s) via CSV for review.",
+                    'type' => 'manual_review',
+                    'is_read' => false,
+                    'related_id' => $employer->employer_id,
+                ]);
+            }
+        }
+
+        if ($createdCount === 0) {
+            return redirect()->route('employer.job-postings')
+                ->with('error', 'No valid job postings were imported. ' . implode(' | ', array_slice($skippedErrors, 0, 3)));
+        }
+
+        $msg = "Successfully imported {$createdCount} job posting(s) from CSV and forwarded them to the Admin for approval.";
+        if (!empty($skippedErrors)) {
+            $msg .= ' Skipped ' . count($skippedErrors) . ' row(s): ' . implode(' | ', array_slice($skippedErrors, 0, 2));
+        }
+
+        return redirect()->route('employer.job-postings')->with('success', $msg);
+    }
+
     public function showJobPosting(int $id)
     {
         $employer = $this->getOrCreateEmployer();
@@ -397,7 +615,8 @@ class EmployerPortalController extends Controller
                 $query->where('status', '!=', 'jpo_pending');
             },
             'applications.jobseeker',
-            'applications.jobseeker.skills'
+            'applications.jobseeker.skills',
+            'applications.jobseeker.preferences'
         ])
             ->where('employer_id', $employer->employer_id)
             ->findOrFail($id);
@@ -661,7 +880,7 @@ class EmployerPortalController extends Controller
         $jobIds = JobPosting::where('employer_id', $employer->employer_id)->pluck('job_id');
 
         // 1. Start query and HIDE jpo_pending, rejected, and training_recommended
-        $query = JobApplication::with(['jobseeker.skills', 'jobseeker.details', 'jobPosting'])
+        $query = JobApplication::with(['jobseeker.skills', 'jobseeker.details', 'jobseeker.preferences', 'jobPosting'])
             ->whereIn('job_id', $jobIds)
             ->whereNotIn('status', ['jpo_pending', 'rejected', 'training_recommended']);
 
@@ -715,7 +934,14 @@ class EmployerPortalController extends Controller
 
         $employerJobs = JobPosting::where('employer_id', $employer->employer_id)->select('job_id', 'title')->get();
 
-        return view('employer.referred-jobseekers', compact('employer', 'referredApplicants', 'stats', 'employerJobs'));
+        // Dedicated Hired Applicants list for this employer
+        $hiredApplicants = JobApplication::with(['jobseeker.preferences', 'jobPosting'])
+            ->whereIn('job_id', $jobIds)
+            ->where('status', 'hired')
+            ->latest('application_id')
+            ->get();
+
+        return view('employer.referred-jobseekers', compact('employer', 'referredApplicants', 'hiredApplicants', 'stats', 'employerJobs'));
     }
 
     public function viewApplicantDocument(int $id, int $documentIndex)
@@ -814,10 +1040,15 @@ class EmployerPortalController extends Controller
         $action = $request->input('action');
 
         if ($action === 'interview') {
+            $locationRules = ['required', 'string', 'max:255'];
+            if ($request->input('interview_mode') === 'online' && preg_match('/^(https?:\/\/|www\.)/i', trim((string) $request->input('interview_location')))) {
+                $locationRules[] = new SecureHttpsUrl();
+            }
+
             $request->validate([
                 'interview_schedule' => 'required|date',
                 'interview_mode' => 'required|in:online,onsite',
-                'interview_location' => 'required|string|max:255',
+                'interview_location' => $locationRules,
             ]);
 
             $application->update([

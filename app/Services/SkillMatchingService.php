@@ -276,22 +276,226 @@ class SkillMatchingService
     }
 
     /**
+     * Extract preferred/primary job positions (occupation1, occupation2, occupation3) for a jobseeker.
+     *
+     * @return array<int, string>
+     */
+    public function getJobseekerPreferredPositions(?Jobseeker $jobseeker): array
+    {
+        if (!$jobseeker) {
+            return [];
+        }
+
+        $prefs = $jobseeker->relationLoaded('preferences')
+            ? $jobseeker->getRelation('preferences')
+            : $jobseeker->preferences;
+
+        if (!$prefs) {
+            return [];
+        }
+
+        $positions = [];
+        foreach ([$prefs->occupation1, $prefs->occupation2, $prefs->occupation3] as $occ) {
+            $trimmed = trim((string) $occ);
+            if ($trimmed !== '') {
+                $positions[] = $trimmed;
+            }
+        }
+
+        return array_values(array_unique($positions));
+    }
+
+    /**
+     * Tokenize an occupation/position string into normalized meaningful words.
+     *
+     * @return array<int, string>
+     */
+    private function tokenizePosition(string $text): array
+    {
+        $stopWords = [
+            'and', 'for', 'the', 'with', 'in', 'of', 'to', 'a', 'an', 'or', 'at', 'by', 'on',
+            'urgent', 'hiring', 'needed', 'wanted', 'position', 'job', 'role', 'cebu', 'city',
+        ];
+        $normalized = $this->normalizeSkill($text);
+        if ($normalized === '') {
+            return [];
+        }
+
+        $tokens = array_filter(
+            explode(' ', $normalized),
+            fn ($t) => mb_strlen($t) >= 2 && !in_array($t, $stopWords, true)
+        );
+
+        return array_values(array_unique($tokens));
+    }
+
+    /**
+     * Calculate Cosine Similarity occupation/position match between a jobseeker's preferred/primary
+     * positions and a job posting's title/occupation (rather than listed skills).
+     *
+     * @param array<int, string> $preferredPositions Ordered with primary position first
+     */
+    public function calculatePositionMatch(array $preferredPositions, JobPosting $job): array
+    {
+        $cleanPositions = array_values(array_filter(array_map('trim', $preferredPositions), fn ($p) => $p !== ''));
+        $jobTitle = trim((string) ($job->title ?? ''));
+        $jobTokens = $this->tokenizePosition($jobTitle);
+
+        if (empty($cleanPositions) || empty($jobTokens)) {
+            return [
+                'score' => 0,
+                'percentage' => 0,
+                'tier' => 'Low Match',
+                'badgeClass' => 'bg-rose-50 text-rose-700 border-rose-200',
+                'dotColor' => 'bg-rose-500',
+                'textClass' => 'text-rose-700',
+                'matchedSkills' => [],
+                'missingSkills' => $jobTitle !== '' ? [$jobTitle] : [],
+                'matchedPositions' => [],
+                'matchedCount' => 0,
+                'totalRequired' => $jobTitle !== '' ? 1 : 0,
+                'matchBasis' => 'preferred_position',
+            ];
+        }
+
+        $bestScore = 0.0;
+        $matchedPositions = [];
+        $jobContextTokens = $this->tokenizePosition($jobTitle . ' ' . mb_substr((string) ($job->description ?? ''), 0, 240));
+
+        foreach ($cleanPositions as $index => $position) {
+            // Primary position (occupation1) receives full weight (1.0); secondary/tertiary slightly weighted
+            $priorityWeight = match ($index) {
+                0 => 1.0,
+                1 => 0.92,
+                default => 0.85,
+            };
+
+            $normPos = $this->normalizeSkill($position);
+            $normTitle = $this->normalizeSkill($jobTitle);
+
+            // Exact or direct phrase match on job title
+            if ($normPos !== '' && ($normPos === $normTitle || str_contains(" {$normTitle} ", " {$normPos} ") || str_contains(" {$normPos} ", " {$normTitle} "))) {
+                $score = 1.0 * $priorityWeight;
+                $matchedPositions[] = $position;
+                $bestScore = max($bestScore, $score);
+                continue;
+            }
+
+            $posTokens = $this->tokenizePosition($position);
+            if (empty($posTokens)) {
+                continue;
+            }
+
+            // Cosine similarity between position token vector and job title token vector
+            $titleIntersection = array_values(array_intersect($posTokens, $jobTokens));
+            $titleCosine = count($titleIntersection) > 0
+                ? count($titleIntersection) / sqrt(count($posTokens) * count($jobTokens))
+                : 0.0;
+
+            // Secondary contextual check against title + opening description if title had partial/no overlap
+            $contextIntersection = array_values(array_intersect($posTokens, $jobContextTokens));
+            $contextCosine = count($contextIntersection) > 0
+                ? (count($contextIntersection) / sqrt(count($posTokens) * max(count($jobTokens), count($posTokens)))) * 0.65
+                : 0.0;
+
+            $candidateScore = max($titleCosine, $contextCosine) * $priorityWeight;
+            if ($candidateScore > 0) {
+                $matchedPositions[] = $position;
+                $bestScore = max($bestScore, $candidateScore);
+            }
+        }
+
+        $percentage = (int) round(min(1.0, $bestScore) * 100);
+
+        if ($percentage >= 90) {
+            $tier = 'Excellent Match';
+        } elseif ($percentage >= 70) {
+            $tier = 'High Match';
+        } elseif ($percentage >= 50) {
+            $tier = 'Moderate Match';
+        } else {
+            $tier = 'Low Match';
+        }
+
+        if ($percentage >= 75) {
+            $badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+            $dotColor = 'bg-emerald-500';
+            $textClass = 'text-emerald-700';
+        } elseif ($percentage >= 50) {
+            $badgeClass = 'bg-amber-50 text-amber-700 border-amber-200';
+            $dotColor = 'bg-amber-500';
+            $textClass = 'text-amber-700';
+        } elseif ($percentage >= 25) {
+            $badgeClass = 'bg-orange-50 text-orange-700 border-orange-200';
+            $dotColor = 'bg-orange-500';
+            $textClass = 'text-orange-700';
+        } else {
+            $badgeClass = 'bg-rose-50 text-rose-700 border-rose-200';
+            $dotColor = 'bg-rose-500';
+            $textClass = 'text-rose-700';
+        }
+
+        $matchedPositions = array_values(array_unique($matchedPositions));
+
+        return [
+            'score' => $percentage,
+            'percentage' => $percentage,
+            'tier' => $tier,
+            'badgeClass' => $badgeClass,
+            'dotColor' => $dotColor,
+            'textClass' => $textClass,
+            'matchedSkills' => $matchedPositions,
+            'missingSkills' => empty($matchedPositions) && $jobTitle !== '' ? [$jobTitle] : [],
+            'matchedPositions' => $matchedPositions,
+            'matchedCount' => count($matchedPositions),
+            'totalRequired' => 1,
+            'matchBasis' => 'preferred_position',
+        ];
+    }
+
+    /**
+     * Match a single job posting for a jobseeker, prioritizing preferred/primary positions
+     * over listed skills whenever preferred positions are configured.
+     */
+    public function matchJobForJobseeker(JobPosting $job, ?Jobseeker $jobseeker): array
+    {
+        $preferredPositions = $this->getJobseekerPreferredPositions($jobseeker);
+        if (!empty($preferredPositions)) {
+            return $this->calculatePositionMatch($preferredPositions, $job);
+        }
+
+        $userSkills = $this->getJobseekerSkills($jobseeker);
+        $jobSkills = $this->getJobSkills($job, $userSkills);
+
+        return array_merge(
+            $this->calculateMatch($userSkills, $jobSkills),
+            ['matchBasis' => 'skills']
+        );
+    }
+
+    /**
      * Rank a collection of jobs by Cosine Similarity match for a jobseeker.
+     * Prioritizes preferred/primary position (occupation matching) over listed skills.
      */
     public function rankJobsForJobseeker(iterable $jobs, ?Jobseeker $jobseeker): array
     {
+        $preferredPositions = $this->getJobseekerPreferredPositions($jobseeker);
         $userSkills = $this->getJobseekerSkills($jobseeker);
+        $usePositionMatching = !empty($preferredPositions);
         $ranked = [];
 
         foreach ($jobs as $job) {
             $jobSkills = $this->getJobSkills($job, $userSkills);
-            $matchResult = $this->calculateMatch($userSkills, $jobSkills);
+            $matchResult = $usePositionMatching
+                ? $this->calculatePositionMatch($preferredPositions, $job)
+                : array_merge($this->calculateMatch($userSkills, $jobSkills), ['matchBasis' => 'skills']);
 
             $ranked[] = [
                 'job' => $job,
                 'job_id' => $job->job_id,
                 'match' => $matchResult,
                 'skills' => $jobSkills,
+                'preferred_positions' => $preferredPositions,
             ];
         }
 

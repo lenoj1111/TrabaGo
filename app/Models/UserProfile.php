@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\SafeEncrypted;
 use Illuminate\Database\Eloquent\Model;
 
 class UserProfile extends Model
@@ -56,6 +57,7 @@ class UserProfile extends Model
     protected function casts(): array
     {
         return [
+            'phone' => SafeEncrypted::class,
             'is_trainer_approved' => 'boolean',
             'trainer_approved_at' => 'date',
         ];

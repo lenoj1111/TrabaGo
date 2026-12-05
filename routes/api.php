@@ -21,6 +21,7 @@ Route::prefix('auth')->group(function () {
     Route::post('/login', [AuthController::class, 'login']);
     Route::post('/forgot-password', [PasswordResetLinkController::class, 'storeApi'])->middleware('throttle:6,1');
     Route::post('/register', [AuthController::class, 'register']);
+    Route::post('/ocr-scan', [AuthController::class, 'scanRegistrationId'])->middleware('throttle:15,1');
     Route::post('/send-otp', [AuthController::class, 'sendOtp']);
     Route::post('/verify-otp', [AuthController::class, 'verifyOtp']);
     Route::post('/recover-account', [AuthController::class, 'recoverAccount']);
@@ -47,6 +48,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // User / Profile
     Route::get('/auth/profile', [AuthController::class, 'getProfile']);
     Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
+    Route::post('/auth/profile-photo', [AuthController::class, 'uploadProfilePhoto']);
     Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
     Route::post('/auth/skills/add', [AuthController::class, 'addSkill']);
     Route::delete('/auth/skills/{id}', [AuthController::class, 'removeSkill']);

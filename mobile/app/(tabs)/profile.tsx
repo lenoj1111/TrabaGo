@@ -11,18 +11,60 @@ import {
   ActivityIndicator,
   RefreshControl,
   Platform,
+  Image,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
 
 import { useAuth } from '../../src/context/AuthContext';
+import { authService } from '../../src/services/authService';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
 import { getApiBaseUrl, setApiBaseUrl, getDefaultApiUrl, getCurrentApiUrlSync } from '../../src/config/api';
+import { disconnectEcho } from '../../src/services/echoService';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, isAuthenticated, logout, addSkill, removeSkill, changePassword, refreshProfile } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  const handlePickProfilePhoto = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['image/jpeg', 'image/png', 'image/webp', 'image/*'],
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const file = result.assets[0];
+      if (file.size && file.size > 5 * 1024 * 1024) {
+        Alert.alert('Image Too Large', 'Please choose an image smaller than 5 MB.');
+        return;
+      }
+
+      setUploadingPhoto(true);
+      const res = await authService.uploadProfilePhoto(
+        file.uri,
+        file.name || 'profile.jpg',
+        file.mimeType || 'image/jpeg'
+      );
+
+      if (res.success) {
+        await refreshProfile();
+        Alert.alert('Updated', 'Your profile photo has been updated.');
+      } else {
+        Alert.alert('Upload Failed', res.message || 'Could not update profile photo.');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Unable to select photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -55,6 +97,7 @@ export default function ProfileScreen() {
   const [currentPass, setCurrentPass] = useState('');
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
   const [changingPass, setChangingPass] = useState(false);
 
   const openSettings = async () => {
@@ -66,6 +109,7 @@ export default function ProfileScreen() {
   const handleSaveApiUrl = async () => {
     if (customApiUrl.trim()) {
       await setApiBaseUrl(customApiUrl.trim());
+      disconnectEcho();
       Alert.alert('API Updated', `Base URL set to: ${customApiUrl.trim()}`);
       setSettingsModalVisible(false);
     }
@@ -74,10 +118,44 @@ export default function ProfileScreen() {
   const handleResetApiUrl = async () => {
     const defaultUrl = getDefaultApiUrl();
     await setApiBaseUrl(defaultUrl);
+    disconnectEcho();
     setCustomApiUrl(defaultUrl);
     Alert.alert('API Reset', `Base URL reset to default: ${defaultUrl}`);
     setSettingsModalVisible(false);
   };
+
+  const renderSettingsModal = () => (
+    <Modal visible={settingsModalVisible} transparent animationType="slide" onRequestClose={() => setSettingsModalVisible(false)}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalContent}>
+          <Text style={styles.modalTitle}>Backend API Settings</Text>
+          <Text style={styles.modalSubtitle}>
+            When using Expo Go on a mobile phone, point to your computer's local IP (e.g. http://192.168.100.9:8000/api).
+          </Text>
+          <TextInput
+            style={styles.input}
+            value={customApiUrl}
+            onChangeText={setCustomApiUrl}
+            placeholder="http://192.168.100.9:8000/api"
+            placeholderTextColor={COLORS.slate400}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <View style={styles.modalButtons}>
+            <TouchableOpacity style={styles.modalResetBtn} onPress={handleResetApiUrl}>
+              <Text style={styles.modalResetBtnText}>Reset Default</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.modalSaveBtn} onPress={handleSaveApiUrl}>
+              <Text style={styles.modalSaveBtnText}>Save</Text>
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setSettingsModalVisible(false)}>
+            <Text style={styles.modalCloseText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
 
   const handleAddSkill = async () => {
     if (!newSkillText.trim()) return;
@@ -175,34 +253,7 @@ export default function ProfileScreen() {
         </View>
 
         {/* API Settings Modal */}
-        <Modal visible={settingsModalVisible} transparent animationType="slide">
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalContent}>
-              <Text style={styles.modalTitle}>Backend API Settings</Text>
-              <Text style={styles.modalSubtitle}>
-                When using Expo Go on a mobile phone, point to your computer's local IP (e.g. http://192.168.100.9:8000/api).
-              </Text>
-              <TextInput
-                style={styles.input}
-                value={customApiUrl}
-                onChangeText={setCustomApiUrl}
-                placeholder="http://192.168.100.9:8000/api"
-                autoCapitalize="none"
-              />
-              <View style={styles.modalButtons}>
-                <TouchableOpacity style={styles.modalResetBtn} onPress={handleResetApiUrl}>
-                  <Text style={styles.modalResetBtnText}>Reset Default</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.modalSaveBtn} onPress={handleSaveApiUrl}>
-                  <Text style={styles.modalSaveBtnText}>Save</Text>
-                </TouchableOpacity>
-              </View>
-              <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setSettingsModalVisible(false)}>
-                <Text style={styles.modalCloseText}>Cancel</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </Modal>
+        {renderSettingsModal()}
       </View>
     );
   }
@@ -227,36 +278,112 @@ export default function ProfileScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />}>
       {/* Cebu DMDP Jobseeker Digital ID Card */}
       <View style={styles.idCard}>
+        <View style={styles.idCardAccentBar} />
+        <View style={styles.idCardGlow} pointerEvents="none" />
+
         <View style={styles.idCardHeader}>
-          <View>
-            <Text style={styles.idCardDMDP}>CITY OF CEBU • DMDP & PESD</Text>
-            <Text style={styles.idCardCategory}>OFFICIAL JOBSEEKER DIGITAL ID</Text>
+          <View style={styles.idBrandRow}>
+            <View style={styles.idBrandEmblem}>
+              <Ionicons name="shield-checkmark" size={14} color={COLORS.emerald400} />
+            </View>
+            <View>
+              <Text style={styles.idCardDMDP}>TRABAGO • REGION VII</Text>
+              <Text style={styles.idCardCategory}>DMDP Jobseeker Digital ID</Text>
+            </View>
           </View>
           <View style={[styles.idCardBadge, !isVerified && styles.idCardBadgeIncomplete]}>
-            <Ionicons name={isVerified ? "shield-checkmark" : "alert-circle"} size={13} color={COLORS.white} />
-            <Text style={styles.idCardBadgeText}>{isVerified ? "VERIFIED" : (isApproved ? "INCOMPLETE" : "PENDING")}</Text>
+            <View style={[styles.idStatusDot, !isVerified && styles.idStatusDotIncomplete]} />
+            <Text style={styles.idCardBadgeText}>{isVerified ? 'Verified' : (isApproved ? 'Incomplete' : 'Pending')}</Text>
           </View>
         </View>
 
         <View style={styles.idCardBody}>
-          <View style={styles.idAvatar}>
-            <Text style={styles.idAvatarText}>
-              {(user.firstName || user.fullName || 'J').charAt(0).toUpperCase()}
-            </Text>
-          </View>
+          <TouchableOpacity
+            style={styles.idAvatarBtn}
+            activeOpacity={0.85}
+            onPress={handlePickProfilePhoto}
+            disabled={uploadingPhoto}>
+            <View style={styles.idAvatar}>
+              {uploadingPhoto ? (
+                <ActivityIndicator size="small" color={COLORS.white} />
+              ) : user.profile_photo_url || user.avatar ? (
+                <Image
+                  source={{ uri: (user.profile_photo_url || user.avatar) as string }}
+                  style={styles.idAvatarImg}
+                />
+              ) : (
+                <Text style={styles.idAvatarText}>
+                  {(user.firstName || user.fullName || 'J').charAt(0).toUpperCase()}
+                </Text>
+              )}
+            </View>
+            <View style={styles.idAvatarCameraBadge}>
+              <Ionicons name="camera" size={11} color={COLORS.navy} />
+            </View>
+          </TouchableOpacity>
+
           <View style={styles.idInfo}>
-            <Text style={styles.idName}>{user.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Jobseeker'}</Text>
-            <Text style={styles.idRole}>
+            <Text style={styles.idName} numberOfLines={1}>
+              {user.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Jobseeker'}
+            </Text>
+            <Text style={styles.idRole} numberOfLines={1}>
               {user.is_employed ? `Employed at ${user.hired_company || 'Employer'}` : (user.employmentStatus || 'Active Jobseeker')}
             </Text>
-            <Text style={styles.idNumber}>ID: CEB-DMDP-{String(user.id || user.user_id).padStart(5, '0')}</Text>
+            <View style={styles.idNumberPill}>
+              <Text style={styles.idNumber}>CEB-DMDP-{String(user.id || user.user_id).padStart(5, '0')}</Text>
+            </View>
           </View>
         </View>
 
         <View style={styles.idCardFooter}>
-          <Text style={styles.idFooterText}>Citizenship: {user.citizenship || 'Filipino'}</Text>
-          <Text style={styles.idFooterText}>Civil Status: {user.civilStatus || 'Single'}</Text>
+          <View style={styles.idFooterCol}>
+            <Text style={styles.idFooterLabel}>CITY / REGION</Text>
+            <Text style={styles.idFooterValue} numberOfLines={1}>{address.city || 'Cebu City'}</Text>
+          </View>
+          <View style={styles.idFooterDivider} />
+          <View style={styles.idFooterCol}>
+            <Text style={styles.idFooterLabel}>CITIZENSHIP</Text>
+            <Text style={styles.idFooterValue} numberOfLines={1}>{user.citizenship || 'Filipino'}</Text>
+          </View>
+          <View style={styles.idFooterDivider} />
+          <View style={styles.idFooterCol}>
+            <Text style={styles.idFooterLabel}>CIVIL STATUS</Text>
+            <Text style={styles.idFooterValue} numberOfLines={1}>{user.civilStatus || 'Single'}</Text>
+          </View>
         </View>
+      </View>
+
+      {/* Quick Action Shortcuts */}
+      <View style={styles.quickActionRow}>
+        <TouchableOpacity
+          style={styles.quickActionCard}
+          activeOpacity={0.85}
+          onPress={() => router.push('/profile/edit')}>
+          <View style={[styles.quickActionIcon, { backgroundColor: COLORS.purpleBg }]}>
+            <Ionicons name="create-outline" size={20} color={COLORS.purple} />
+          </View>
+          <Text style={styles.quickActionLabel}>Edit Profile</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.quickActionCard}
+          activeOpacity={0.85}
+          onPress={() => router.push('/profile/vault')}>
+          <View style={[styles.quickActionIcon, { backgroundColor: COLORS.infoBg }]}>
+            <Ionicons name="folder-open-outline" size={20} color={COLORS.info} />
+          </View>
+          <Text style={styles.quickActionLabel}>Documents</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.quickActionCard}
+          activeOpacity={0.85}
+          onPress={() => setSkillModalVisible(true)}>
+          <View style={[styles.quickActionIcon, { backgroundColor: COLORS.emerald50 }]}>
+            <Ionicons name="add-circle-outline" size={20} color={COLORS.primary} />
+          </View>
+          <Text style={styles.quickActionLabel}>Add Skill</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Verification Notice Card if Incomplete / Unverified */}
@@ -388,7 +515,11 @@ export default function ProfileScreen() {
           <View style={styles.detailContent}>
             <Text style={styles.detailLabel}>Residential Address</Text>
             <Text style={styles.detailValue}>
-              {address.full || `${address.street || ''} ${address.barangay || ''}, ${address.city || 'Cebu City'}, ${address.province || 'Cebu'}`.trim() || 'Cebu City, Philippines'}
+              {address.full ||
+                [address.street, address.barangay, address.city || 'Cebu City', address.province || 'Cebu']
+                  .filter((part) => Boolean(part && String(part).trim()))
+                  .join(', ') ||
+                'Cebu City, Philippines'}
             </Text>
           </View>
         </View>
@@ -601,12 +732,16 @@ export default function ProfileScreen() {
       </Modal>
 
       {/* Change Password Modal */}
-      <Modal visible={passwordModalVisible} transparent animationType="fade">
+      <Modal
+        visible={passwordModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPasswordModalVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Change Account Password</Text>
             <Text style={styles.modalSubtitle}>Update your TrabaGo login credentials:</Text>
-            
+
             <Text style={styles.modalFieldLabel}>Current Password *</Text>
             <TextInput
               style={styles.input}
@@ -614,7 +749,7 @@ export default function ProfileScreen() {
               placeholderTextColor={COLORS.slate400}
               value={currentPass}
               onChangeText={setCurrentPass}
-              secureTextEntry
+              secureTextEntry={!showPasswords}
             />
 
             <Text style={styles.modalFieldLabel}>New Password (Min 8 chars) *</Text>
@@ -624,7 +759,7 @@ export default function ProfileScreen() {
               placeholderTextColor={COLORS.slate400}
               value={newPass}
               onChangeText={setNewPass}
-              secureTextEntry
+              secureTextEntry={!showPasswords}
             />
 
             <Text style={styles.modalFieldLabel}>Confirm New Password *</Text>
@@ -634,8 +769,21 @@ export default function ProfileScreen() {
               placeholderTextColor={COLORS.slate400}
               value={confirmPass}
               onChangeText={setConfirmPass}
-              secureTextEntry
+              secureTextEntry={!showPasswords}
             />
+
+            <TouchableOpacity
+              style={styles.showPassToggle}
+              onPress={() => setShowPasswords((prev) => !prev)}>
+              <Ionicons
+                name={showPasswords ? 'eye-off-outline' : 'eye-outline'}
+                size={16}
+                color={COLORS.primary}
+              />
+              <Text style={styles.showPassToggleText}>
+                {showPasswords ? 'Hide passwords' : 'Show passwords'}
+              </Text>
+            </TouchableOpacity>
 
             <View style={styles.modalButtons}>
               <TouchableOpacity
@@ -657,6 +805,8 @@ export default function ProfileScreen() {
           </View>
         </View>
       </Modal>
+      {/* API Settings Modal */}
+      {renderSettingsModal()}
     </ScrollView>
   );
 }
@@ -669,59 +819,55 @@ const styles = StyleSheet.create({
   guestCard: {
     margin: SPACING.lg,
     backgroundColor: COLORS.white,
-    borderRadius: BORDER_RADIUS.xxl,
+    borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.xl,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.md,
   },
   guestAvatar: {
     marginBottom: SPACING.md,
   },
   guestTitle: {
-    fontSize: 22,
-    fontWeight: '800',
+    fontSize: 21,
+    fontWeight: '700',
     color: COLORS.navy,
     textAlign: 'center',
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
   guestSubtitle: {
     fontSize: 13,
-    color: COLORS.slate500,
+    color: COLORS.textMuted,
     textAlign: 'center',
     marginTop: SPACING.sm,
     lineHeight: 19,
     marginBottom: SPACING.xl,
   },
   primaryBtn: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.navy,
     width: '100%',
     paddingVertical: 14,
-    borderRadius: BORDER_RADIUS.xl,
+    borderRadius: BORDER_RADIUS.lg,
     alignItems: 'center',
-    marginBottom: SPACING.md,
-    ...SHADOWS.sm,
+    marginBottom: SPACING.sm,
   },
   primaryBtnText: {
     color: COLORS.white,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
   },
   secondaryBtn: {
     backgroundColor: COLORS.surfaceSubtle,
     width: '100%',
     paddingVertical: 14,
-    borderRadius: BORDER_RADIUS.xl,
+    borderRadius: BORDER_RADIUS.lg,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.border,
     marginBottom: SPACING.lg,
   },
   secondaryBtnText: {
     color: COLORS.navy,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   settingsLink: {
     flexDirection: 'row',
@@ -731,66 +877,109 @@ const styles = StyleSheet.create({
   },
   settingsLinkText: {
     fontSize: 12,
-    color: COLORS.slate500,
-    textDecorationLine: 'underline',
+    color: COLORS.textMuted,
   },
   idCard: {
-    backgroundColor: COLORS.navy,
+    backgroundColor: '#0F172A',
     margin: SPACING.lg,
-    borderRadius: BORDER_RADIUS.xxl,
+    borderRadius: 20,
     padding: SPACING.xl,
-    borderWidth: 1.5,
-    borderColor: COLORS.emerald600,
-    ...SHADOWS.lg,
+    paddingTop: SPACING.lg + 2,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  idCardAccentBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: COLORS.primaryLight,
+  },
+  idCardGlow: {
+    position: 'absolute',
+    top: -48,
+    right: -36,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
   },
   idCardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.12)',
     paddingBottom: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
+  idBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  idBrandEmblem: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   idCardDMDP: {
-    color: COLORS.emerald300,
-    fontSize: 10,
-    fontWeight: '800',
+    color: COLORS.emerald400,
+    fontSize: 9.5,
+    fontWeight: '700',
     letterSpacing: 1,
   },
   idCardCategory: {
     color: COLORS.white,
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 2,
-    letterSpacing: 0.3,
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginTop: 1,
+    letterSpacing: -0.1,
   },
   idCardBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.primary,
+    backgroundColor: 'rgba(16,185,129,0.16)',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: BORDER_RADIUS.full,
-    gap: 4,
+    gap: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(16,185,129,0.28)',
+  },
+  idStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.emerald400,
+  },
+  idStatusDotIncomplete: {
+    backgroundColor: COLORS.warning,
   },
   idCardBadgeText: {
     color: COLORS.white,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    fontSize: 10.5,
+    fontWeight: '600',
   },
   idCardBadgeIncomplete: {
-    backgroundColor: '#d97706',
+    backgroundColor: 'rgba(245,158,11,0.16)',
+    borderColor: 'rgba(245,158,11,0.3)',
   },
   verificationNoticeCard: {
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.md,
-    backgroundColor: '#fffbeb',
+    backgroundColor: COLORS.warningBg,
     borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.lg,
     borderWidth: 1,
-    borderColor: '#fde68a',
-    ...SHADOWS.sm,
+    borderColor: COLORS.warningBorder,
   },
   verificationNoticeHeader: {
     flexDirection: 'row',
@@ -863,57 +1052,106 @@ const styles = StyleSheet.create({
   idCardBody: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: SPACING.lg,
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.lg,
+  },
+  idAvatarBtn: {
+    position: 'relative',
+    marginRight: SPACING.md,
   },
   idAvatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: COLORS.primaryDark,
-    borderWidth: 2,
-    borderColor: COLORS.emerald300,
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: SPACING.md,
+    overflow: 'hidden',
+  },
+  idAvatarImg: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  idAvatarCameraBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.white,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#0F172A',
   },
   idAvatarText: {
     color: COLORS.white,
-    fontSize: 24,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '700',
   },
   idInfo: {
     flex: 1,
   },
   idName: {
     color: COLORS.white,
-    fontSize: 17,
-    fontWeight: '800',
-    letterSpacing: -0.2,
+    fontSize: 19,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   idRole: {
-    color: COLORS.emerald200,
-    fontSize: 13,
+    color: COLORS.slate300,
+    fontSize: 12.5,
     marginTop: 2,
-    fontWeight: '500',
+    fontWeight: '400',
+  },
+  idNumberPill: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   idNumber: {
-    color: COLORS.slate400,
+    color: COLORS.slate200,
     fontSize: 11,
-    marginTop: 4,
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     fontWeight: '600',
+    letterSpacing: 0.6,
   },
   idCardFooter: {
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.12)',
-    paddingTop: SPACING.sm,
+    borderTopColor: 'rgba(255,255,255,0.08)',
+    paddingTop: SPACING.md,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  idFooterText: {
-    color: COLORS.slate300,
-    fontSize: 11,
-    fontWeight: '500',
+  idFooterCol: {
+    flex: 1,
+  },
+  idFooterDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    marginHorizontal: SPACING.sm,
+  },
+  idFooterLabel: {
+    color: COLORS.slate400,
+    fontSize: 9,
+    fontWeight: '600',
+    letterSpacing: 0.8,
+  },
+  idFooterValue: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
   },
   strengthHeader: {
     flexDirection: 'row',
@@ -922,10 +1160,10 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   strengthLabel: {
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
     color: COLORS.primary,
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   strengthTitle: {
     fontSize: 14,
@@ -934,17 +1172,15 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   strengthBarBg: {
-    height: 8,
+    height: 6,
     backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 4,
+    borderRadius: 3,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
   strengthBarFill: {
     height: '100%',
     backgroundColor: COLORS.primary,
-    borderRadius: 4,
+    borderRadius: 3,
   },
   socialRow: {
     flexDirection: 'row',
@@ -962,17 +1198,16 @@ const styles = StyleSheet.create({
   },
   socialBadgeText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   section: {
     backgroundColor: COLORS.white,
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.md,
     borderRadius: BORDER_RADIUS.xl,
-    padding: SPACING.xl,
+    padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.sm,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -989,7 +1224,7 @@ const styles = StyleSheet.create({
   },
   sectionLink: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: COLORS.primary,
   },
   detailRow: {
@@ -1003,7 +1238,7 @@ const styles = StyleSheet.create({
   },
   detailLabel: {
     fontSize: 11,
-    color: COLORS.slate400,
+    color: COLORS.textMuted,
     fontWeight: '500',
   },
   detailValue: {
@@ -1014,33 +1249,31 @@ const styles = StyleSheet.create({
   },
   detailSub: {
     fontSize: 11,
-    color: COLORS.textSecondary,
+    color: COLORS.textMuted,
     marginTop: 2,
   },
   chipsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.xs,
+    gap: 6,
     marginTop: SPACING.xs,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.emerald50,
+    backgroundColor: COLORS.surfaceSubtle,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: BORDER_RADIUS.full,
-    borderWidth: 1,
-    borderColor: COLORS.emerald200,
   },
   chipText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.emerald800,
+    fontWeight: '500',
+    color: COLORS.navy,
   },
   emptySkillsText: {
     fontSize: 12,
-    color: COLORS.slate400,
+    color: COLORS.textMuted,
     fontStyle: 'italic',
     marginTop: 4,
   },
@@ -1052,21 +1285,21 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.borderLight,
   },
   menuIcon: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: BORDER_RADIUS.lg,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: SPACING.md,
   },
   menuTitle: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
     color: COLORS.navy,
   },
   menuSubtitle: {
-    fontSize: 11,
-    color: COLORS.slate500,
+    fontSize: 12,
+    color: COLORS.textMuted,
     marginTop: 2,
   },
   logoutContainer: {
@@ -1087,11 +1320,11 @@ const styles = StyleSheet.create({
   logoutBtnText: {
     color: COLORS.danger,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: SPACING.xl,
@@ -1099,9 +1332,8 @@ const styles = StyleSheet.create({
   modalContent: {
     backgroundColor: COLORS.white,
     width: '100%',
-    borderRadius: BORDER_RADIUS.xxl,
+    borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.xl,
-    ...SHADOWS.md,
   },
   modalTitle: {
     fontSize: 17,
@@ -1111,24 +1343,22 @@ const styles = StyleSheet.create({
   },
   modalSubtitle: {
     fontSize: 12,
-    color: COLORS.textSecondary,
+    color: COLORS.textMuted,
     marginBottom: SPACING.md,
     lineHeight: 17,
   },
   modalFieldLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.navy,
-    marginBottom: 4,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: 6,
   },
   input: {
     backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: BORDER_RADIUS.xl,
+    borderRadius: BORDER_RADIUS.lg,
     paddingHorizontal: SPACING.md,
     height: 48,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    fontSize: 13,
+    fontSize: 14,
     color: COLORS.text,
     marginBottom: SPACING.md,
   },
@@ -1178,5 +1408,48 @@ const styles = StyleSheet.create({
     color: COLORS.slate400,
     fontSize: 12,
     fontWeight: '500',
+  },
+  quickActionRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+  },
+  quickActionCard: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    borderRadius: BORDER_RADIUS.xl,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.sm,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
+  },
+  quickActionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: BORDER_RADIUS.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  quickActionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.navy,
+  },
+  showPassToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    marginTop: -4,
+    marginBottom: SPACING.md,
+  },
+  showPassToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primary,
   },
 });

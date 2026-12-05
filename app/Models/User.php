@@ -5,6 +5,7 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -12,7 +13,7 @@ use Laravel\Sanctum\HasApiTokens;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasApiTokens, HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
     /**
      * The table associated with the model.
@@ -48,9 +49,11 @@ class User extends Authenticatable
         'status',
         'is_approved',
         'is_contact_verified',
+        'email_verified_at',
         'account_status',
         'created_at',
         'updated_at',
+        'deleted_at',
     ];
 
     /**
@@ -73,6 +76,8 @@ class User extends Authenticatable
         return [
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
+            'deleted_at' => 'datetime',
+            'email_verified_at' => 'datetime',
             'is_approved' => 'boolean',
             'is_contact_verified' => 'boolean',
             'password' => 'hashed',

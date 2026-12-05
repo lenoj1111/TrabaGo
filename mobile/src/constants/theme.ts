@@ -34,15 +34,15 @@ export const COLORS = {
   // Text colors
   text: '#0f172a',
   textSecondary: '#475569',
-  textMuted: '#94a3b8',
+  textMuted: '#64748b',
   white: '#ffffff',
   
   // Backgrounds & Surface
-  background: '#f8fafc',     // Slate 50
+  background: '#FAFAFB',     // Crisp neutral minimalist canvas
   surface: '#ffffff',
-  surfaceSubtle: '#f1f5f9',
-  border: '#e2e8f0',
-  borderLight: '#f1f5f9',
+  surfaceSubtle: '#F3F4F6',
+  border: '#E8ECEF',
+  borderLight: '#F1F4F7',
 
   // Status indicators (Semantic tokens)
   success: '#10b981',
@@ -96,23 +96,23 @@ export const SHADOWS = {
   sm: {
     shadowColor: '#0f172a',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
+    shadowOpacity: 0.03,
+    shadowRadius: 3,
+    elevation: 0,
   },
   md: {
     shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 1,
   },
   lg: {
     shadowColor: '#0f172a',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 3,
   },
 };
 

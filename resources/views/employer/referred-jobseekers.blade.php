@@ -291,6 +291,8 @@
                     ? asset('storage/' . $jobseeker->profile_photo)
                     : null;
 
+                    $preferredPositions = $jobseeker->preferred_positions ?? [];
+
                     $appData = [
                     'id' => $app->application_id,
                     'profile_photo_url' => $profilePhotoUrl,
@@ -298,6 +300,7 @@
                     'email' => $jobseeker->email ?? 'N/A',
                     'phone' => $jobseeker->mobile_number ?? '09XX-XXX-XXXX',
                     'job_title' => $job->title ?? 'General Vacancy',
+                    'preferred_positions' => $preferredPositions,
                     'status' => $app->status,
                     'resignation_status' => $app->resignation_status,
                     'applied_at' => $app->created_at ? $app->created_at->format('M d, Y') : 'N/A',
@@ -362,6 +365,20 @@
                                 <span class="font-bold text-slate-900">{{ $job->title ?? 'General Vacancy' }}</span>
                             </div>
 
+                            <!-- Preferred Positions (Visible to Employer) -->
+                            @if(!empty($preferredPositions))
+                            <div class="space-y-1">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Preferred Position(s):</span>
+                                <div class="flex flex-wrap gap-1.5">
+                                    @foreach($preferredPositions as $idx => $pos)
+                                    <span class="rounded-lg {{ $idx === 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold' : 'bg-teal-50 text-teal-800 border border-teal-200 font-semibold' }} px-2.5 py-0.5 text-[11px]">
+                                        {{ $idx === 0 ? '★ ' : '' }}{{ $pos }}
+                                    </span>
+                                    @endforeach
+                                </div>
+                            </div>
+                            @endif
+
                             <!-- Skills -->
                             @if($jobseeker->skills && $jobseeker->skills->count() > 0)
                             <div class="space-y-1">
@@ -420,6 +437,83 @@
 
             <div class="pt-4">
                 {{ $referredApplicants->links() }}
+            </div>
+        </div>
+
+        <!-- Dedicated Hired Applicants Table -->
+        <div class="rounded-3xl border border-emerald-200 bg-white p-6 sm:p-8 shadow-sm space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-extrabold text-emerald-700 border border-emerald-200">
+                        Employer Placement Roster
+                    </span>
+                    <h2 class="text-xl font-black text-slate-900 mt-1">Hired Applicants</h2>
+                    <p class="text-xs text-slate-500">Complete table of all jobseekers hired by {{ $employer->company_name }}.</p>
+                </div>
+                <span class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white px-4 py-2 text-xs font-black shadow-sm">
+                    {{ isset($hiredApplicants) ? $hiredApplicants->count() : 0 }} Total Hired
+                </span>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-slate-400 uppercase tracking-wider font-bold">
+                            <th class="pb-3 px-3">Applicant Name</th>
+                            <th class="pb-3 px-3">Preferred Position(s)</th>
+                            <th class="pb-3 px-3">Hired Role / Opening</th>
+                            <th class="pb-3 px-3">Offer Salary</th>
+                            <th class="pb-3 px-3">Start Date</th>
+                            <th class="pb-3 px-3">Hired Date</th>
+                            <th class="pb-3 px-3 text-right">Employment Status</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 font-medium text-slate-700">
+                        @forelse(($hiredApplicants ?? collect()) as $hired)
+                        @php
+                            $hiredJs = $hired->jobseeker;
+                            $hiredName = trim(($hiredJs->first_name ?? '') . ' ' . ($hiredJs->last_name ?? '')) ?: 'Applicant #' . $hired->application_id;
+                            $hiredPrefs = $hiredJs?->preferred_positions ?? [];
+                        @endphp
+                        <tr class="hover:bg-emerald-50/30 transition-colors">
+                            <td class="py-3.5 px-3">
+                                <div class="font-bold text-slate-900">{{ $hiredName }}</div>
+                                <div class="text-[11px] text-slate-400">{{ $hiredJs->email ?? 'N/A' }}</div>
+                            </td>
+                            <td class="py-3.5 px-3">
+                                @if(!empty($hiredPrefs))
+                                    <div class="flex flex-wrap gap-1">
+                                        @foreach($hiredPrefs as $pIdx => $pVal)
+                                            <span class="rounded-md {{ $pIdx === 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold' : 'bg-slate-100 text-slate-700' }} px-2 py-0.5 text-[11px]">{{ $pVal }}</span>
+                                        @endforeach
+                                    </div>
+                                @else
+                                    <span class="text-slate-400 text-[11px]">Not specified</span>
+                                @endif
+                            </td>
+                            <td class="py-3.5 px-3 font-bold text-slate-800">{{ $hired->jobPosting->title ?? 'N/A' }}</td>
+                            <td class="py-3.5 px-3">
+                                {{ $hired->offer_salary ? '₱' . number_format((float) $hired->offer_salary, 2) : 'Standard Rate' }}
+                            </td>
+                            <td class="py-3.5 px-3">{{ $hired->offer_start_date ? date('M d, Y', strtotime($hired->offer_start_date)) : 'TBD' }}</td>
+                            <td class="py-3.5 px-3">{{ $hired->hired_date ? date('M d, Y', strtotime($hired->hired_date)) : ($hired->updated_at ? $hired->updated_at->format('M d, Y') : 'N/A') }}</td>
+                            <td class="py-3.5 px-3 text-right">
+                                @if($hired->resignation_status === 'approved')
+                                    <span class="inline-flex rounded-full bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-0.5 text-[11px] font-bold">Resigned</span>
+                                @elseif($hired->resignation_status === 'requested')
+                                    <span class="inline-flex rounded-full bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold">Resignation Requested</span>
+                                @else
+                                    <span class="inline-flex rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold">Active Hired</span>
+                                @endif
+                            </td>
+                        </tr>
+                        @empty
+                        <tr>
+                            <td colspan="7" class="py-8 text-center text-slate-400">No applicants have been hired yet. Once a jobseeker accepts a job offer, they will appear in this table.</td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
 

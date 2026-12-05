@@ -18,7 +18,7 @@ import { documentService } from '../../src/services/documentService';
 import { VaultDocument } from '../../src/types';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
 import { useAuth } from '../../src/context/AuthContext';
-import { getDefaultApiUrl } from '../../src/config/api';
+import { getApiBaseUrl, getCurrentApiUrlSync } from '../../src/config/api';
 
 type DocCategory = 'resume' | 'valid_id' | 'certificate' | 'pwd_id';
 
@@ -36,12 +36,13 @@ export default function DocumentVaultScreen() {
   const resolveDocUrl = (rawUrl?: string): string => {
     if (!rawUrl) return '';
     if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) return rawUrl;
-    const base = getDefaultApiUrl().replace(/\/api\/?$/, '');
+    const base = getCurrentApiUrlSync().replace(/\/api\/?$/, '');
     return `${base}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
   };
 
   const fetchVault = useCallback(async () => {
     try {
+      await getApiBaseUrl();
       const res = await documentService.getAll();
       setDocuments(res.documents || []);
       setCategories(res.categories || {});

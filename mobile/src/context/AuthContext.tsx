@@ -129,6 +129,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const res = await authService.register(data);
       if (res.success && res.token && res.user) {
+        if (res.user.role && res.user.role !== 'jobseeker') {
+          await authService.logout();
+          return {
+            success: false,
+            message: 'Account created, but the mobile app is exclusively for Jobseekers. Employers must sign in via the TrabaGo Web Portal.',
+          };
+        }
         setToken(res.token);
         setUser(res.user);
         return { success: true };

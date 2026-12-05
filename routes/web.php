@@ -123,6 +123,7 @@ Route::middleware('auth')->group(function () {
 
 Route::get('/jobseeker/register', [JobseekerRegistrationController::class, 'showRegistrationForm'])->name('jobseeker.register');
 Route::post('/jobseeker/register', [JobseekerRegistrationController::class, 'register'])->name('jobseeker.register.post');
+Route::post('/jobseeker/register/ocr-scan', [JobseekerRegistrationController::class, 'scanRegistrationId'])->middleware('throttle:15,1')->name('jobseeker.register.ocr_scan');
 Route::get('/jobseeker/register/success', [JobseekerRegistrationController::class, 'success'])->name('jobseeker.register.success');
 
 /*
@@ -220,9 +221,11 @@ Route::prefix('employer')->name('employer.')->group(function () {
         Route::get('/home', [EmployerPortalController::class, 'homepage'])->name('home');
         Route::get('/dashboard', [EmployerPortalController::class, 'homepage'])->name('dashboard');
 
-        // 1. Manage Job Postings (Full CRUD & Administration Review)
+        // 1. Manage Job Postings (Full CRUD, Bulk CSV Upload & Administration Review)
         Route::get('/job-postings', [EmployerPortalController::class, 'jobPostings'])->name('job-postings');
         Route::get('/job-postings/create', [EmployerPortalController::class, 'createJobPosting'])->name('job-postings.create');
+        Route::get('/job-postings/csv-template', [EmployerPortalController::class, 'downloadJobPostingsCsvTemplate'])->name('job-postings.csv_template');
+        Route::post('/job-postings/bulk-csv', [EmployerPortalController::class, 'bulkUploadJobPostingsCsv'])->name('job-postings.bulk_csv');
         Route::post('/job-postings', [EmployerPortalController::class, 'storeJobPosting'])->name('job-postings.store');
         Route::get('/job-postings/{id}', [EmployerPortalController::class, 'showJobPosting'])->name('job-postings.show');
         Route::get('/job-postings/{id}/edit', [EmployerPortalController::class, 'editJobPosting'])->name('job-postings.edit');

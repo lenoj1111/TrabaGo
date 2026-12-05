@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\SafeEncrypted;
 use Illuminate\Database\Eloquent\Model;
 
 class Employer extends Model
@@ -50,6 +51,7 @@ class Employer extends Model
     protected function casts(): array
     {
         return [
+            'secondary_email' => SafeEncrypted::class,
             'is_accredited' => 'boolean',
             'accredited_at' => 'date',
             'pending_updates' => 'array',

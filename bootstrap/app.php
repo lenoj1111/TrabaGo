@@ -36,10 +36,13 @@ return Application::configure(basePath: dirname(__DIR__))
             'otp.verified' => \App\Http\Middleware\RequireOTPVerified::class,
         ]);
         
-        // Add global middleware (runs on every request)
-        // $middleware->append([
-        //     \App\Http\Middleware\SomeGlobalMiddleware::class,
-        // ]);
+        // Run XSS/script sanitization, .exe blocking, and PDF JS stripping after session starts on web & on all API routes
+        $middleware->appendToGroup('web', [
+            \App\Http\Middleware\SanitizeAndSecureInputs::class,
+        ]);
+        $middleware->appendToGroup('api', [
+            \App\Http\Middleware\SanitizeAndSecureInputs::class,
+        ]);
         
         // Add middleware groups
         // $middleware->group('api', [

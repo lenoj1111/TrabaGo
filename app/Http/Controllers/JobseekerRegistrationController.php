@@ -2,10 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\JobseekerDetail;
+use App\Models\SocialStatus;
+use App\Rules\SecureHttpsUrl;
+use App\Services\IdDocumentVerificationService;
+use App\Services\SubmissionScreeningService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -14,6 +20,27 @@ class JobseekerRegistrationController extends Controller
     public function showRegistrationForm()
     {
         return view('jobseeker.register');
+    }
+
+    /**
+     * OCR scan endpoint during initial user registration to auto-populate applicant details.
+     */
+    public function scanRegistrationId(Request $request, IdDocumentVerificationService $ocrService)
+    {
+        $request->validate([
+            'id_image' => 'required|file|mimes:jpg,jpeg,png,webp,bmp|max:8192',
+        ]);
+
+        $path = $request->file('id_image')->store('temp_ocr', 'local');
+        $absolutePath = Storage::disk('local')->path($path);
+
+        try {
+            $result = $ocrService->extractRegistrationFields($absolutePath);
+        } finally {
+            Storage::disk('local')->delete($path);
+        }
+
+        return response()->json($result, $result['success'] ? 200 : 422);
     }
 
     public function register(Request $request)
@@ -28,9 +55,10 @@ class JobseekerRegistrationController extends Controller
         // Validate the request
         $validator = Validator::make($request->all(), [
             // User table fields
-            'email' => 'required|email|unique:users,email',
+            'email' => 'required|email:rfc|unique:users,email',
             'password' => 'required|min:8|confirmed',
             'role' => 'required|in:jobseeker',
+            'portfolio_url' => ['nullable', 'string', 'max:500', new SecureHttpsUrl()],
 
             // Jobseeker fields
             'first_name' => 'required|string|max:100',
@@ -114,9 +142,10 @@ class JobseekerRegistrationController extends Controller
                 $dateStr = \Carbon\Carbon::parse($birthDate)->format('Y-m-d');
 
                 $duplicate = DB::table('jobseekers')
-                    ->whereRaw('LOWER(LTRIM(RTRIM(first_name))) = ?', [\Illuminate\Support\Str::lower(trim($firstName))])
-                    ->whereRaw('LOWER(LTRIM(RTRIM(last_name))) = ?', [\Illuminate\Support\Str::lower(trim($lastName))])
-                    ->whereRaw("CONVERT(varchar(10), birth_date, 120) = ?", [$dateStr])
+                    ->whereNull('deleted_at')
+                    ->whereRaw('LOWER(TRIM(first_name)) = ?', [\Illuminate\Support\Str::lower(trim($firstName))])
+                    ->whereRaw('LOWER(TRIM(last_name)) = ?', [\Illuminate\Support\Str::lower(trim($lastName))])
+                    ->whereDate('birth_date', $dateStr)
                     ->exists();
 
                 if ($duplicate && !$request->has('confirm_duplicate')) {
@@ -136,6 +165,16 @@ class JobseekerRegistrationController extends Controller
                 }
             }
         }
+        // AI-powered submission screening
+        $screening = app(SubmissionScreeningService::class)->screenRegistration($request->all());
+        if (!$screening['passed']) {
+            $screenMsg = 'Registration blocked by AI screening: ' . implode(' ', $screening['flags']);
+            if ($request->wantsJson()) {
+                return response()->json(['message' => $screenMsg, 'errors' => ['screening' => $screening['flags']]], 422);
+            }
+            return redirect()->back()->with('error', $screenMsg)->withInput();
+        }
+
         try {
             // Begin transaction
             DB::beginTransaction();
@@ -149,6 +188,7 @@ class JobseekerRegistrationController extends Controller
                 'is_approved' => 0,
                 'phone_number' => $request->mobile_number ?? null,
                 'is_contact_verified' => 1,
+                'email_verified_at' => now(),
                 'account_status' => 'unverified',
                 'created_at' => now(),
             ]);
@@ -166,17 +206,21 @@ class JobseekerRegistrationController extends Controller
                 'mobile_number' => $request->mobile_number,
                 'email' => $request->email,
                 'employment_status' => $request->employment_status,
+                'ai_screening_status' => $screening['status'],
+                'ai_screening_notes' => empty($screening['flags']) ? null : implode('; ', $screening['flags']),
+                'created_at' => now(),
+                'updated_at' => now(),
             ]);
 
-            // 3. Create Jobseeker Details (JSON)
-            DB::table('jobseeker_details')->insert([
+            // 3. Create Jobseeker Details (AES-256 Encrypted via Eloquent SafeEncryptedArray cast)
+            JobseekerDetail::create([
                 'jobseeker_id' => $jobseekerId,
-                'address' => json_encode($request->address ?? []),
-                'education' => json_encode($request->education ?? []),
-                'work_experience' => json_encode($request->work_experience ?? []),
-                'eligibility' => json_encode($request->eligibility ?? []),
-                'language_proficiency' => json_encode($request->language_proficiency ?? []),
-                'training_certificates' => json_encode($request->training_certificates ?? []),
+                'address' => $request->address ?? [],
+                'education' => $request->education ?? [],
+                'work_experience' => $request->work_experience ?? [],
+                'eligibility' => $request->eligibility ?? [],
+                'language_proficiency' => $request->language_proficiency ?? [],
+                'training_certificates' => $request->training_certificates ?? [],
             ]);
 
             // 4. Create Skills
@@ -253,8 +297,8 @@ class JobseekerRegistrationController extends Controller
                 'salary_expectation' => $salaryExpectation,
             ]);
 
-            // 6. Create Social Status
-            DB::table('social_status')->insert([
+            // 6. Create Social Status (Sensitive fields AES-256 Encrypted via Eloquent SafeEncrypted cast)
+            SocialStatus::create([
                 'jobseeker_id' => $jobseekerId,
                 'is_4ps' => $request->has('is_4ps'),
                 'household_id' => $request->household_id,

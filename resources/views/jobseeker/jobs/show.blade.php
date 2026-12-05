@@ -168,9 +168,11 @@ $company = $job->employer->company_name ?? 'Partner Employer';
             <!-- Job Description -->
             <div class="space-y-3">
                 <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Position Overview</h3>
-                <p class="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                    {{ $job->description ?: 'No overview description provided.' }}
-                </p>
+                <x-truncated-text
+                    :text="$job->description ?: 'No overview description provided.'"
+                    :limit="220"
+                    textClass="text-sm text-slate-700 leading-relaxed"
+                />
             </div>
 
             @if($job->qualifications)

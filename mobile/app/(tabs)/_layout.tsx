@@ -1,15 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform } from 'react-native';
+import { Platform, View, StyleSheet, ColorValue } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { COLORS, SHADOWS } from '../../src/constants/theme';
+import { COLORS, SHADOWS, BORDER_RADIUS } from '../../src/constants/theme';
 import { useAuth } from '../../src/context/AuthContext';
 import { notificationService } from '../../src/services/notificationService';
 import { getEcho } from '../../src/services/echoService';
 
 export default function TabLayout() {
   const { user, isAuthenticated } = useAuth();
+  const insets = useSafeAreaInsets();
   const userId = user?.id || user?.user_id;
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
@@ -42,23 +44,44 @@ export default function TabLayout() {
     };
   }, [isAuthenticated, userId]);
 
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 10);
+
+  const renderTabIcon = (
+    name: React.ComponentProps<typeof Ionicons>['name'],
+    color: ColorValue,
+    focused: boolean
+  ) => (
+    <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
+      <Ionicons
+        name={name}
+        size={22}
+        color={typeof color === 'number' || color == null ? COLORS.slate400 : color}
+      />
+    </View>
+  );
+
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: COLORS.primary,
+        tabBarActiveTintColor: COLORS.navy,
         tabBarInactiveTintColor: COLORS.slate400,
         tabBarStyle: {
           backgroundColor: COLORS.white,
           borderTopColor: COLORS.borderLight,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 88 : 68,
-          paddingBottom: Platform.OS === 'ios' ? 26 : 10,
+          height: 62 + bottomInset,
+          paddingBottom: bottomInset,
           paddingTop: 8,
-          ...SHADOWS.md,
+          elevation: 0,
+          shadowOpacity: 0,
+        },
+        tabBarIconStyle: {
+          width: 48,
+          height: 28,
         },
         tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '700',
+          fontSize: 10.5,
+          fontWeight: '600',
           letterSpacing: 0.1,
           marginTop: 2,
         },
@@ -71,8 +94,8 @@ export default function TabLayout() {
         },
         headerTintColor: COLORS.navy,
         headerTitleStyle: {
-          fontWeight: '800',
-          fontSize: 18,
+          fontWeight: '700',
+          fontSize: 17,
           letterSpacing: -0.3,
           color: COLORS.navy,
         },
@@ -81,10 +104,9 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Explore',
-          headerTitle: 'TrabaGo Cebu Jobs',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'briefcase' : 'briefcase-outline'} size={22} color={color} />
-          ),
+          headerTitle: 'TrabaGo Cebu',
+          tabBarIcon: ({ color, focused }) =>
+            renderTabIcon(focused ? 'briefcase' : 'briefcase-outline', color, focused),
         }}
       />
       <Tabs.Screen
@@ -92,9 +114,8 @@ export default function TabLayout() {
         options={{
           title: 'Applications',
           headerTitle: 'My Applications',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'document-text' : 'document-text-outline'} size={22} color={color} />
-          ),
+          tabBarIcon: ({ color, focused }) =>
+            renderTabIcon(focused ? 'document-text' : 'document-text-outline', color, focused),
         }}
       />
       <Tabs.Screen
@@ -102,9 +123,8 @@ export default function TabLayout() {
         options={{
           title: 'Training',
           headerTitle: 'DMDP Skills & Courses',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'school' : 'school-outline'} size={22} color={color} />
-          ),
+          tabBarIcon: ({ color, focused }) =>
+            renderTabIcon(focused ? 'school' : 'school-outline', color, focused),
         }}
       />
       <Tabs.Screen
@@ -119,9 +139,8 @@ export default function TabLayout() {
             fontSize: 10,
             fontWeight: 'bold',
           },
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'notifications' : 'notifications-outline'} size={22} color={color} />
-          ),
+          tabBarIcon: ({ color, focused }) =>
+            renderTabIcon(focused ? 'notifications' : 'notifications-outline', color, focused),
         }}
         listeners={{
           tabPress: () => {
@@ -133,12 +152,24 @@ export default function TabLayout() {
         name="profile"
         options={{
           title: 'Profile',
-          headerTitle: 'Jobseeker Profile',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'person' : 'person-outline'} size={22} color={color} />
-          ),
+          headerTitle: 'My Profile',
+          tabBarIcon: ({ color, focused }) =>
+            renderTabIcon(focused ? 'person' : 'person-outline', color, focused),
         }}
       />
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  iconWrap: {
+    width: 44,
+    height: 28,
+    borderRadius: BORDER_RADIUS.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconWrapActive: {
+    backgroundColor: COLORS.emerald50,
+  },
+});

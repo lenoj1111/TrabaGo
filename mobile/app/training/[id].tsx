@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { GradedQuizResponse, trainingService } from '../../src/services/trainingService';
 import { TrainingProgramItem, QuizQuestion } from '../../src/types';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
+import { useAuth } from '../../src/context/AuthContext';
 
 interface QuizResultState {
   objectiveScore: {
@@ -37,9 +38,11 @@ interface QuizResultState {
 export default function TrainingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { isAuthenticated } = useAuth();
 
   const [training, setTraining] = useState<TrainingProgramItem | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [enrolling, setEnrolling] = useState<boolean>(false);
 
   // Quiz state
   const [quizMode, setQuizMode] = useState<boolean>(false);
@@ -50,23 +53,56 @@ export default function TrainingDetailScreen() {
   const [submittingQuiz, setSubmittingQuiz] = useState<boolean>(false);
   const [showReview, setShowReview] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (id) {
-      setLoading(true);
-      trainingService
-        .getTrainingById(id)
-        .then((data) => {
-          setTraining(data);
-        })
-        .catch((err) => {
-          console.warn('[ErrorHandling] Failed to fetch training details:', err);
-          setTraining(null);
-        })
-        .finally(() => {
-          setLoading(false);
-        });
+  const loadTraining = useCallback(async () => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const data = await trainingService.getTrainingById(id);
+      setTraining(data);
+    } catch (err) {
+      console.warn('[ErrorHandling] Failed to fetch training details:', err);
+      setTraining(null);
+    } finally {
+      setLoading(false);
     }
   }, [id]);
+
+  useEffect(() => {
+    void loadTraining();
+  }, [loadTraining]);
+
+  const handleEnroll = async () => {
+    if (!id) return;
+    if (!isAuthenticated) {
+      Alert.alert(
+        'Sign In Required',
+        'Please sign in with your Jobseeker account to enroll in this course and take the competency assessment.',
+        [
+          { text: 'Sign In', onPress: () => router.push('/auth/login') },
+          { text: 'Cancel', style: 'cancel' },
+        ]
+      );
+      return;
+    }
+
+    setEnrolling(true);
+    try {
+      const res = await trainingService.enroll(id);
+      if (res.success) {
+        Alert.alert('Enrolled Successfully', res.message || 'You are now enrolled in this course.');
+        await loadTraining();
+      } else {
+        Alert.alert('Enrollment Notice', res.message || 'Unable to enroll in this course.');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to enroll in this course.');
+    } finally {
+      setEnrolling(false);
+    }
+  };
 
   // Consolidate questions from topics or directly from program
   const getQuestions = (): QuizQuestion[] => {
@@ -102,6 +138,7 @@ export default function TrainingDetailScreen() {
   };
 
   const handleSubmitQuiz = async () => {
+    if (!id) return;
     setSubmittingQuiz(true);
     try {
       const res = await trainingService.submitQuiz(id, {
@@ -113,14 +150,28 @@ export default function TrainingDetailScreen() {
         return;
       }
 
+      const nextReviewStatus = res.review_status || 'pending';
+      const nextPassed = Boolean(res.passed);
+      const nextCertificateIssued = Boolean(res.certificate_issued);
+
       setQuizResult({
         objectiveScore: res.objective_score ?? null,
-        passed: Boolean(res.passed),
-        reviewStatus: res.review_status || 'pending',
+        passed: nextPassed,
+        reviewStatus: nextReviewStatus,
         assessmentAttempts: res.assessment_attempts ?? 1,
-        certificateIssued: Boolean(res.certificate_issued),
+        certificateIssued: nextCertificateIssued,
         responses: res.responses ?? [],
       });
+      setTraining((prev) =>
+        prev
+          ? {
+              ...prev,
+              review_status: nextReviewStatus,
+              passed: nextPassed,
+              certificate_issued: nextCertificateIssued,
+            }
+          : prev
+      );
       setQuizFinished(true);
       setShowReview(true);
     } catch (err: any) {
@@ -590,27 +641,88 @@ export default function TrainingDetailScreen() {
         {/* Assessment Card */}
         <View style={styles.assessmentCard}>
           <View style={styles.assessmentIconBox}>
-            <Ionicons name="ribbon-outline" size={32} color={COLORS.primary} />
+            <Ionicons
+              name={
+                training.certificate_issued || training.is_completed
+                  ? 'shield-checkmark'
+                  : training.passed
+                    ? 'checkmark-circle'
+                    : training.review_status === 'pending'
+                      ? 'time-outline'
+                      : 'ribbon-outline'
+              }
+              size={32}
+              color={COLORS.primary}
+            />
           </View>
           <Text style={styles.assessmentTitle}>Competency Assessment & Quiz</Text>
           <Text style={styles.assessmentDesc}>
-            Study the course topics and video lectures, then test your comprehension to receive a DMDP verified digital certificate.
-            {questions.length > 0 ? ` (${questions.length} questions available)` : ''}
+            {training.certificate_issued || training.is_completed
+              ? 'You have completed this course and received your official DMDP digital certificate.'
+              : training.passed
+                ? 'You already passed this assessment. Return to the DMDP for your practical demo before your trainer issues your certificate.'
+                : training.review_status === 'pending'
+                  ? 'Your assessment submission is awaiting trainer review. You will be notified once graded.'
+                  : !training.is_enrolled
+                    ? 'Enroll in this course first to unlock the competency assessment and earn a DMDP verified certificate.'
+                    : `Study the course topics and video lectures, then test your comprehension to receive a DMDP verified digital certificate.${questions.length > 0 ? ` (${questions.length} questions available)` : ''}`}
           </Text>
 
-          <TouchableOpacity
-            style={styles.startQuizBtn}
-            activeOpacity={0.88}
-            onPress={() => {
-              if (questions.length === 0) {
-                Alert.alert('Notice', 'No quiz questions currently available for this module.');
-              } else {
-                setQuizMode(true);
-              }
-            }}>
-            <Text style={styles.startQuizBtnText}>Start Competency Quiz</Text>
-            <Ionicons name="play" size={16} color={COLORS.white} />
-          </TouchableOpacity>
+          {training.certificate_issued || training.is_completed ? (
+            <TouchableOpacity
+              style={styles.startQuizBtn}
+              activeOpacity={0.88}
+              onPress={() => router.push('/profile/vault')}>
+              <Ionicons name="folder-open-outline" size={16} color={COLORS.white} />
+              <Text style={styles.startQuizBtnText}>View Certificate in Vault</Text>
+            </TouchableOpacity>
+          ) : training.passed || training.review_status === 'pending' ? (
+            <View style={styles.assessmentStatusPill}>
+              <Ionicons
+                name={training.passed ? 'checkmark-circle' : 'time-outline'}
+                size={16}
+                color={training.passed ? COLORS.emerald700 : COLORS.warning}
+              />
+              <Text
+                style={[
+                  styles.assessmentStatusPillText,
+                  { color: training.passed ? COLORS.emerald700 : COLORS.amberDark },
+                ]}>
+                {training.passed ? 'Passed — Awaiting Practical Demo' : 'Awaiting Trainer Review'}
+              </Text>
+            </View>
+          ) : !training.is_enrolled ? (
+            <TouchableOpacity
+              style={[styles.startQuizBtn, enrolling && { opacity: 0.7 }]}
+              activeOpacity={0.88}
+              disabled={enrolling}
+              onPress={handleEnroll}>
+              {enrolling ? (
+                <ActivityIndicator color={COLORS.white} size="small" />
+              ) : (
+                <>
+                  <Ionicons name="school" size={16} color={COLORS.white} />
+                  <Text style={styles.startQuizBtnText}>Enroll in Course</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.startQuizBtn}
+              activeOpacity={0.88}
+              onPress={() => {
+                if (questions.length === 0) {
+                  Alert.alert('Notice', 'No quiz questions currently available for this module.');
+                } else {
+                  setQuizMode(true);
+                }
+              }}>
+              <Text style={styles.startQuizBtnText}>
+                {training.review_status === 'needs_retake' ? 'Retake Competency Quiz' : 'Start Competency Quiz'}
+              </Text>
+              <Ionicons name="play" size={16} color={COLORS.white} />
+            </TouchableOpacity>
+          )}
         </View>
 
         <View style={{ height: 40 }} />
@@ -849,6 +961,23 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: COLORS.white,
+  },
+  assessmentStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.surfaceSubtle,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: BORDER_RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    width: '100%',
+  },
+  assessmentStatusPillText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
 
   // Quiz Mode Styles

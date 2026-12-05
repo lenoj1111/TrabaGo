@@ -9,6 +9,7 @@ import {
   RefreshControl,
   ActivityIndicator,
   ScrollView,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +18,14 @@ import { jobService } from '../../src/services/jobService';
 import { JobItem, DashboardData } from '../../src/types';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
 import { useAuth } from '../../src/context/AuthContext';
+import { SkeletonCardList } from '../../src/components/SkeletonLoader';
+
+const getTimeGreeting = () => {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+};
 
 export default function JobsScreen() {
   const router = useRouter();
@@ -27,12 +36,20 @@ export default function JobsScreen() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'match' | 'fulltime' | 'pwd'>('all');
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const fetchJobs = useCallback(async () => {
     try {
       const [jobsData, dash] = await Promise.all([
-        jobService.getJobs({ q: searchQuery }),
+        jobService.getJobs({ q: debouncedQuery }),
         isAuthenticated ? jobService.getDashboard() : Promise.resolve(null),
       ]);
       setJobs(jobsData);
@@ -45,7 +62,7 @@ export default function JobsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [searchQuery, isAuthenticated]);
+  }, [debouncedQuery, isAuthenticated]);
 
   const userId = user?.id || user?.user_id;
 
@@ -179,7 +196,7 @@ export default function JobsScreen() {
           </Text>
           <View style={styles.viewDetailsBtn}>
             <Text style={styles.viewDetailsText}>View Details</Text>
-            <Ionicons name="arrow-forward" size={14} color={COLORS.primary} />
+            <Ionicons name="arrow-forward" size={14} color={COLORS.navy} />
           </View>
         </View>
       </TouchableOpacity>
@@ -187,8 +204,59 @@ export default function JobsScreen() {
   };
 
   const renderHeader = () => {
+    const firstName = user?.firstName || user?.first_name || user?.fullName?.split(' ')[0] || 'Jobseeker';
+    const stats = dashboardData?.stats;
+
     return (
       <View style={styles.headerContainer}>
+        {/* Personalized Greeting & Quick Stats for Signed-In Jobseekers */}
+        {isAuthenticated && (
+          <View style={styles.greetingHero}>
+            <View style={styles.greetingTopRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.greetingEyebrow}>{getTimeGreeting().toUpperCase()}</Text>
+                <Text style={styles.greetingName} numberOfLines={1}>
+                  Welcome back, {firstName}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.profileChipBtn}
+                activeOpacity={0.85}
+                onPress={() => router.push('/(tabs)/profile')}>
+                {user?.profile_photo_url || user?.avatar ? (
+                  <Image
+                    source={{ uri: (user.profile_photo_url || user.avatar) as string }}
+                    style={{ width: '100%', height: '100%', borderRadius: 20 }}
+                  />
+                ) : (
+                  <Text style={styles.profileChipInitial}>{firstName.charAt(0).toUpperCase()}</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.quickStatsRow}>
+              <View style={styles.quickStatCard}>
+                <Text style={styles.quickStatValue}>{stats?.available_jobs ?? jobs.length}</Text>
+                <Text style={styles.quickStatLabel}>Open Jobs</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.quickStatCard}
+                activeOpacity={0.8}
+                onPress={() => router.push('/(tabs)/applications')}>
+                <Text style={styles.quickStatValue}>{stats?.active_applications ?? 0}</Text>
+                <Text style={styles.quickStatLabel}>Active Apps</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.quickStatCard}
+                activeOpacity={0.8}
+                onPress={() => router.push('/(tabs)/training')}>
+                <Text style={styles.quickStatValue}>{stats?.available_trainings ?? 0}</Text>
+                <Text style={styles.quickStatLabel}>Courses</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         {/* Guest Welcome & Sign In Callout */}
         {!isAuthenticated && (
           <TouchableOpacity
@@ -372,10 +440,7 @@ export default function JobsScreen() {
 
       {/* Main Feed */}
       {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Fetching available positions...</Text>
-        </View>
+        <SkeletonCardList count={4} />
       ) : (
         <FlatList
           data={filteredJobs}
@@ -415,20 +480,17 @@ const styles = StyleSheet.create({
   searchSection: {
     backgroundColor: COLORS.white,
     paddingHorizontal: SPACING.lg,
-    paddingTop: SPACING.md,
+    paddingTop: SPACING.sm,
     paddingBottom: SPACING.sm,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderLight,
-    ...SHADOWS.sm,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: BORDER_RADIUS.xl,
+    borderRadius: BORDER_RADIUS.lg,
     paddingHorizontal: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     height: 44,
   },
   searchIcon: {
@@ -441,7 +503,7 @@ const styles = StyleSheet.create({
   },
   filterPillsScroll: {
     marginTop: SPACING.sm,
-    marginBottom: 4,
+    marginBottom: 2,
   },
   filterPillsContainer: {
     gap: SPACING.xs,
@@ -454,13 +516,9 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: BORDER_RADIUS.full,
     backgroundColor: COLORS.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
   pillActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-    ...SHADOWS.sm,
+    backgroundColor: COLORS.navy,
   },
   pillText: {
     fontSize: 12,
@@ -474,68 +532,131 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     marginBottom: SPACING.xs,
   },
+  greetingHero: {
+    backgroundColor: COLORS.white,
+    borderRadius: BORDER_RADIUS.xl,
+    padding: SPACING.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  greetingTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    marginBottom: SPACING.md,
+  },
+  greetingEyebrow: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.primary,
+    letterSpacing: 0.6,
+  },
+  greetingName: {
+    fontSize: 21,
+    fontWeight: '700',
+    color: COLORS.navy,
+    letterSpacing: -0.4,
+    marginTop: 2,
+  },
+  profileChipBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileChipInitial: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.navy,
+  },
+  quickStatsRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  quickStatCard: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    borderRadius: BORDER_RADIUS.lg,
+    paddingVertical: 10,
+    paddingHorizontal: SPACING.sm,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  quickStatValue: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.navy,
+  },
+  quickStatLabel: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
   guestBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.primaryUltraLight,
+    backgroundColor: COLORS.white,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderRadius: BORDER_RADIUS.xl,
     borderWidth: 1,
-    borderColor: COLORS.successBorder,
-    ...SHADOWS.sm,
+    borderColor: COLORS.border,
   },
   guestBannerIcon: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.emerald50,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: SPACING.md,
   },
   guestBannerTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
-    color: COLORS.primaryDark,
+    color: COLORS.navy,
   },
   guestBannerSubtitle: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
+    fontSize: 12,
+    color: COLORS.textMuted,
     marginTop: 2,
   },
   guestBannerBtn: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.navy,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: BORDER_RADIUS.md,
+    borderRadius: BORDER_RADIUS.full,
     marginLeft: SPACING.sm,
   },
   guestBannerBtnText: {
     color: COLORS.white,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   employedBanner: {
     backgroundColor: COLORS.white,
     borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.md,
-    borderWidth: 1.5,
-    borderColor: COLORS.emerald300,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    ...SHADOWS.sm,
   },
   employedIconBox: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: BORDER_RADIUS.lg,
     backgroundColor: COLORS.emerald50,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.emerald200,
   },
   employedTagRow: {
     flexDirection: 'row',
@@ -544,31 +665,30 @@ const styles = StyleSheet.create({
   },
   employedTag: {
     fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.emerald800,
+    fontWeight: '600',
+    color: COLORS.emerald700,
     backgroundColor: COLORS.emerald50,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BORDER_RADIUS.full,
   },
   employedSubTag: {
-    fontSize: 10,
-    color: COLORS.slate500,
-    fontWeight: '600',
+    fontSize: 11,
+    color: COLORS.textMuted,
+    fontWeight: '500',
   },
   employedTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.slate900,
-    marginTop: 2,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.navy,
+    marginTop: 3,
   },
   aiMatchHero: {
     backgroundColor: COLORS.white,
     borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.lg,
-    borderWidth: 1.5,
-    borderColor: COLORS.emerald300,
-    ...SHADOWS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   aiMatchTopRow: {
     flexDirection: 'row',
@@ -579,104 +699,98 @@ const styles = StyleSheet.create({
   aiBadgePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: COLORS.emerald50,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: BORDER_RADIUS.full,
-    borderWidth: 1,
-    borderColor: COLORS.emerald200,
   },
   aiBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: COLORS.emerald800,
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.emerald700,
   },
   aiScoreBadge: {
-    backgroundColor: COLORS.primaryDark,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    backgroundColor: COLORS.surfaceSubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: BORDER_RADIUS.full,
   },
   aiScoreText: {
     fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.white,
+    fontWeight: '700',
+    color: COLORS.navy,
   },
   aiMatchTitle: {
     fontSize: 17,
-    fontWeight: '800',
-    color: COLORS.slate900,
-    marginTop: SPACING.xs,
+    fontWeight: '700',
+    color: COLORS.navy,
+    letterSpacing: -0.3,
+    marginTop: SPACING.sm,
   },
   aiMatchCompany: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.slate500,
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textMuted,
     marginTop: 2,
   },
   aiMatchSalary: {
     fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.emerald700,
-    marginTop: 4,
+    fontWeight: '600',
+    color: COLORS.primary,
+    marginTop: 6,
   },
   aiSkillsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 5,
-    marginTop: SPACING.sm,
-    paddingTop: 8,
+    gap: 6,
+    marginTop: SPACING.md,
+    paddingTop: SPACING.sm,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
   },
   aiSkillsLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.slate400,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textMuted,
   },
   aiSkillChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: COLORS.emerald50,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: BORDER_RADIUS.xs,
-    borderWidth: 1,
-    borderColor: COLORS.emerald200,
+    backgroundColor: COLORS.surfaceSubtle,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BORDER_RADIUS.full,
   },
   aiSkillChipText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.emerald800,
+    fontSize: 11,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
   },
   aiMatchBtn: {
     marginTop: SPACING.md,
-    backgroundColor: COLORS.primary,
-    borderRadius: BORDER_RADIUS.md,
-    paddingVertical: 10,
+    backgroundColor: COLORS.navy,
+    borderRadius: BORDER_RADIUS.lg,
+    paddingVertical: 11,
     paddingHorizontal: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    ...SHADOWS.sm,
   },
   aiMatchBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     color: COLORS.white,
   },
   strengthCard: {
     backgroundColor: COLORS.white,
-    borderRadius: BORDER_RADIUS.lg,
+    borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.sm,
   },
   strengthTopRow: {
     flexDirection: 'row',
@@ -728,22 +842,21 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xs,
   },
   sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
     color: COLORS.navy,
+    letterSpacing: -0.2,
   },
   countBadge: {
-    backgroundColor: COLORS.emerald50,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    backgroundColor: COLORS.surfaceSubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
     borderRadius: BORDER_RADIUS.full,
-    borderWidth: 1,
-    borderColor: COLORS.emerald200,
   },
   countBadgeText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.emerald800,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
   },
   listContent: {
     padding: SPACING.lg,
@@ -755,27 +868,24 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.sm,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   avatarPlaceholder: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: BORDER_RADIUS.lg,
-    backgroundColor: COLORS.primaryUltraLight,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
+    backgroundColor: COLORS.surfaceSubtle,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: SPACING.md,
   },
   avatarText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: COLORS.primaryDark,
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.navy,
   },
   headerTextContainer: {
     flex: 1,
@@ -790,24 +900,22 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: COLORS.navy,
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
     flex: 1,
   },
   appliedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: COLORS.primaryUltraLight,
+    backgroundColor: COLORS.emerald50,
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: BORDER_RADIUS.full,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
   },
   appliedBadgeText: {
     fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.primaryDark,
+    fontWeight: '600',
+    color: COLORS.emerald700,
   },
   companyRow: {
     flexDirection: 'row',
@@ -816,7 +924,7 @@ const styles = StyleSheet.create({
   },
   companyName: {
     fontSize: 13,
-    color: COLORS.textSecondary,
+    color: COLORS.textMuted,
     fontWeight: '500',
   },
   infoRow: {
@@ -834,7 +942,7 @@ const styles = StyleSheet.create({
   },
   infoText: {
     fontSize: 13,
-    color: COLORS.textSecondary,
+    color: COLORS.textMuted,
   },
   salaryChip: {
     flexDirection: 'row',
@@ -844,67 +952,59 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: BORDER_RADIUS.full,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
   },
   salaryText: {
     fontSize: 12,
-    color: COLORS.emerald800,
-    fontWeight: '700',
+    color: COLORS.emerald700,
+    fontWeight: '600',
   },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.xs,
+    gap: 6,
     marginTop: SPACING.sm,
   },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surfaceSubtle,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: BORDER_RADIUS.sm,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderRadius: BORDER_RADIUS.full,
   },
   badgeText: {
     fontSize: 11,
     color: COLORS.textSecondary,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   matchBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.emerald50,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: BORDER_RADIUS.sm,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
+    borderRadius: BORDER_RADIUS.full,
   },
   matchBadgeText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.emerald800,
+    fontWeight: '600',
+    color: COLORS.emerald700,
   },
   pwdBadge: {
     backgroundColor: COLORS.purpleBg,
-    borderColor: COLORS.purpleBorder,
   },
   pwdBadgeText: {
     fontSize: 11,
     color: COLORS.purple,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   vacancyBadge: {
     backgroundColor: COLORS.infoBg,
-    borderColor: COLORS.infoBorder,
   },
   vacancyBadgeText: {
     fontSize: 11,
     color: COLORS.info,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   matchedSkillsRow: {
     flexDirection: 'row',
@@ -912,31 +1012,28 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 5,
     marginTop: SPACING.sm,
-    paddingTop: 6,
+    paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
   },
   matchedSkillsLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.slate400,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    fontWeight: '500',
+    color: COLORS.textMuted,
   },
   skillMatchChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: COLORS.emerald50,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: BORDER_RADIUS.xs,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
+    backgroundColor: COLORS.surfaceSubtle,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BORDER_RADIUS.full,
   },
   skillMatchChipText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.emerald800,
+    fontSize: 11,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
   },
   cardFooter: {
     flexDirection: 'row',
@@ -948,9 +1045,9 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.borderLight,
   },
   dateText: {
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.textMuted,
-    fontWeight: '500',
+    fontWeight: '400',
   },
   viewDetailsBtn: {
     flexDirection: 'row',
@@ -959,8 +1056,8 @@ const styles = StyleSheet.create({
   },
   viewDetailsText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.primary,
+    fontWeight: '600',
+    color: COLORS.navy,
   },
   centerContainer: {
     flex: 1,

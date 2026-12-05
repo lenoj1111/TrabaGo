@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
 import { getApiBaseUrl, setApiBaseUrl, getDefaultApiUrl, DEFAULT_LAN_IP, DEFAULT_PORT } from '../../src/config/api';
+import { disconnectEcho } from '../../src/services/echoService';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -41,6 +42,7 @@ export default function LoginScreen() {
   const handleSaveApiUrl = async () => {
     if (customApiUrl.trim()) {
       await setApiBaseUrl(customApiUrl.trim());
+      disconnectEcho();
       Alert.alert('Server Updated', `API Base URL set to: ${customApiUrl.trim()}`);
       setSettingsModalVisible(false);
     }
@@ -49,6 +51,7 @@ export default function LoginScreen() {
   const handleResetApiUrl = async () => {
     const defaultUrl = getDefaultApiUrl();
     await setApiBaseUrl(defaultUrl);
+    disconnectEcho();
     setCustomApiUrl(defaultUrl);
     Alert.alert('Reset to Default', `API Base URL reset to: ${defaultUrl}`);
     setSettingsModalVisible(false);
@@ -86,7 +89,10 @@ export default function LoginScreen() {
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled">
         {/* Header Branding */}
         <View style={styles.header}>
           <View style={styles.logoBadge}>
@@ -130,6 +136,8 @@ export default function LoginScreen() {
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
+                returnKeyType="done"
+                onSubmitEditing={handleLogin}
               />
               <TouchableOpacity onPress={() => setShowPassword(!showPassword)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                 <Ionicons
@@ -192,7 +200,11 @@ export default function LoginScreen() {
       </ScrollView>
 
       {/* API Server Settings Modal */}
-      <Modal visible={settingsModalVisible} transparent animationType="slide">
+      <Modal
+        visible={settingsModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSettingsModalVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
@@ -272,46 +284,43 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xl,
   },
   logoBadge: {
-    width: 68,
-    height: 68,
+    width: 56,
+    height: 56,
     borderRadius: BORDER_RADIUS.xl,
-    backgroundColor: COLORS.primaryUltraLight,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
+    backgroundColor: COLORS.emerald50,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: SPACING.md,
-    ...SHADOWS.sm,
   },
   title: {
     fontSize: 26,
-    fontWeight: '800',
+    fontWeight: '700',
     color: COLORS.navy,
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
   },
   subtitle: {
     fontSize: 13,
-    color: COLORS.slate500,
+    color: COLORS.textMuted,
     marginTop: 4,
-    fontWeight: '500',
+    fontWeight: '400',
   },
   card: {
     backgroundColor: COLORS.white,
-    borderRadius: BORDER_RADIUS.xxl,
+    borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.xl,
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.md,
   },
   cardTitle: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '700',
     color: COLORS.navy,
+    letterSpacing: -0.3,
   },
   cardSubtitle: {
     fontSize: 13,
-    color: COLORS.slate400,
-    marginTop: 2,
+    color: COLORS.textMuted,
+    marginTop: 3,
     marginBottom: SPACING.lg,
   },
   fieldGroup: {
@@ -319,23 +328,21 @@ const styles = StyleSheet.create({
   },
   forgotPasswordLink: {
     alignSelf: 'flex-end',
-    marginTop: -SPACING.sm,
+    marginTop: -SPACING.xs,
     marginBottom: SPACING.md,
   },
   label: {
     fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.navy,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
     marginBottom: 6,
   },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: BORDER_RADIUS.xl,
+    borderRadius: BORDER_RADIUS.lg,
     paddingHorizontal: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     height: 50,
   },
   inputIcon: {
@@ -347,37 +354,34 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   submitBtn: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.navy,
     height: 50,
-    borderRadius: BORDER_RADIUS.xl,
+    borderRadius: BORDER_RADIUS.lg,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: SPACING.md,
-    ...SHADOWS.sm,
+    marginTop: SPACING.sm,
   },
   submitBtnText: {
     color: COLORS.white,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   roleNoticeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.primaryUltraLight,
+    backgroundColor: COLORS.background,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    borderRadius: BORDER_RADIUS.lg,
+    borderRadius: BORDER_RADIUS.md,
     marginTop: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.primaryBorder,
   },
   roleNoticeText: {
     flex: 1,
     fontSize: 11,
-    fontWeight: '600',
-    color: COLORS.primaryDark,
-    lineHeight: 15,
+    fontWeight: '500',
+    color: COLORS.textMuted,
+    lineHeight: 16,
   },
   footerRow: {
     flexDirection: 'row',

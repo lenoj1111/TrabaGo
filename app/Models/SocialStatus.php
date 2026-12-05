@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\SafeEncrypted;
 use Illuminate\Database\Eloquent\Model;
 
 class SocialStatus extends Model
@@ -55,11 +56,14 @@ class SocialStatus extends Model
     {
         return [
             'is_4ps' => 'boolean',
+            'household_id' => SafeEncrypted::class,
             'is_ofw' => 'boolean',
             'is_pwd' => 'boolean',
+            'pwd_type' => SafeEncrypted::class,
             'is_lgbtq' => 'boolean',
             'is_senior_citizen' => 'boolean',
             'is_immigrant' => 'boolean',
+            'immigrant_origin' => SafeEncrypted::class,
         ];
     }
 

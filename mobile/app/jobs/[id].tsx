@@ -16,6 +16,7 @@ import { jobService } from '../../src/services/jobService';
 import { JobItem } from '../../src/types';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
 import { useAuth } from '../../src/context/AuthContext';
+import { ExpandableText } from '../../src/components/ExpandableText';
 
 export default function JobDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -228,9 +229,11 @@ export default function JobDetailsScreen() {
             <Ionicons name="information-circle-outline" size={18} color={COLORS.primary} />
             <Text style={styles.sectionTitle}>Job Overview</Text>
           </View>
-          <Text style={styles.bodyText}>
-            {job.description || 'No detailed description provided by the employer.'}
-          </Text>
+          <ExpandableText
+            text={job.description || 'No detailed description provided by the employer.'}
+            limit={180}
+            style={styles.bodyText}
+          />
         </View>
 
         {/* Requirements Section */}

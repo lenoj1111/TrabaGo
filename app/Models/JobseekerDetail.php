@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\SafeEncryptedArray;
 use Illuminate\Database\Eloquent\Model;
 
 class JobseekerDetail extends Model
@@ -23,12 +24,12 @@ class JobseekerDetail extends Model
     protected function casts(): array
     {
         return [
-            'address' => 'array',
-            'education' => 'array',
-            'work_experience' => 'array',
-            'eligibility' => 'array',
-            'language_proficiency' => 'array',
-            'training_certificates' => 'array',
+            'address' => SafeEncryptedArray::class,
+            'education' => SafeEncryptedArray::class,
+            'work_experience' => SafeEncryptedArray::class,
+            'eligibility' => SafeEncryptedArray::class,
+            'language_proficiency' => SafeEncryptedArray::class,
+            'training_certificates' => SafeEncryptedArray::class,
         ];
     }
 

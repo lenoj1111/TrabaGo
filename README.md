@@ -8,37 +8,40 @@
 
 **TrabaGo** is an enterprise-grade, multi-role web platform and cross-platform mobile application designed to modernize public employment facilitation, vocational skills certification, employer accreditation, and workforce placement analytics across **Region 7 (Central Visayas — Cebu, Bohol, Negros Oriental, and Siquijor)**.
 
-Built with an **Emerald Green** design system, TrabaGo bridges jobseekers with accredited corporate employers through AI-driven skill matching, DOLE NSRP compliance, self-paced vocational training, and transparent PESO/JPO coordination.
+Built with an **Emerald Green** design system, TrabaGo bridges jobseekers with accredited corporate employers through position- and skill-based AI matching, DOLE NSRP compliance, automated OCR ID verification, self-paced vocational training, enterprise upload/XSS security, and transparent PESO/JPO coordination.
 
 ---
 
 ## 🏗️ System Architecture & Access Model
 
-The TrabaGo ecosystem consists of two synchronized client interfaces connected to a unified Laravel REST API backend:
+The TrabaGo ecosystem consists of two synchronized client interfaces connected to a unified Laravel REST API backend and a dedicated Python OCR microservice:
 
 ```mermaid
 graph TD
     subgraph Clients
         Web["💻 Web Portal (Blade + Tailwind + Alpine.js)<br/>Admin, Trainer, JPO, Employer, Jobseeker"]
-        Mobile["📱 Mobile App (React Native + Expo)<br/>Exclusively for Jobseekers"]
+        Mobile["📱 Mobile App (React Native + Expo / Android APK)<br/>Exclusively for Jobseekers"]
     end
 
     subgraph Backend["⚙️ TrabaGo Core Backend (Laravel 12)"]
+        Security["Global Security Middleware<br/>XSS Sanitization, .exe Block, PDF JS Strip"]
         Sanctum["Auth Guard & Sanctum Token Engine"]
         API["REST API (/api/*) & Web Routes"]
         Reverb["Realtime WebSockets (Laravel Reverb :8080)"]
+        OCR["Python PaddleOCR + Flask Service (:5000)"]
     end
 
     subgraph Storage["🗄️ Persistence Layer"]
-        DB[("Database (SQLite / MySQL / SQL Server)")]
+        DB[("Database (SQLite / MySQL / SQL Server)<br/>AES-256 Encrypted PII & Soft Deletes")]
         Disk[("Storage Disk (Document Hub & Certs)")]
     end
 
-    Web --> API
-    Mobile --> Sanctum
-    Sanctum --> API
+    Web --> Security
+    Mobile --> Sanctum --> Security
+    Security --> API
     API --> DB
     API --> Disk
+    API --> OCR
     API --> Reverb
     Reverb -. Realtime Events .-> Web
     Reverb -. Push Updates .-> Mobile
@@ -49,43 +52,49 @@ graph TD
 
 ---
 
-## ✨ Key Capabilities & Region 7 Feature Highlights
+## 🆕 What's New (`jimmy-v2`)
 
-### 1. 🏳️‍🌈 User Demographics & Sector Inclusions (PSIC / NSRP Alignment)
-- **LGBTQ+ Membership**: Dedicated demographic indicator tracking LGBTQ+ sector representation.
-- **Senior Citizens**: Recognition and placement facilitation for senior citizens seeking gainful employment.
-- **Immigrant Workers**: Support and tracking for immigrant worker demographics.
-- **Region 7 (Central Visayas) Scope**: Registration and address management covers Cebu, Bohol, Negros Oriental, and Siquijor without restrictive city/province locks.
+### 1. 🤖 OCR Government ID Verification & Auto-Fill
+- **Automatic Field Extraction**: Uploads of valid Philippine government IDs are scanned via PaddleOCR (`app/scripts/ocr_server.py` + `IdDocumentVerificationService`) to automatically extract and pre-fill First Name, Middle Name, Last Name, Birth Date, and Sex during jobseeker registration.
+- **File Replacement & Removal**: Jobseekers can replace or remove uploaded IDs directly during OCR verification.
 
-### 2. 🤝 Jobseeker Employment Flexibility & Privacy Rules
-- **"Open to All" Flexibility**: Jobseekers remain eligible and open to new opportunities even while currently employed.
-- **Status Privacy**: A jobseeker's current employment status is kept private from employers.
-- **Formal Offer Acceptance Flow**: When an employer extends an offer, the candidate reviews the package and can **Accept** or **Decline**. The candidate status only transitions to **"Hired"** once the jobseeker explicitly accepts the job offer.
+### 2. 🎯 Position-Based Job Matching & Streamlined Registration
+- **Preferred Position Priority**: `SkillMatchingService` prioritizes jobseekers' preferred occupations (`occupation1`, `occupation2`) over listed skills so qualified candidates still receive accurate match scores even without listing extra skills.
+- **Optional 21st-Century Skills**: Jobseeker registration and requirement checks no longer block applicants who leave optional skills blank.
 
-### 3. 🏢 Employer Account Management, Accreditation & Recovery
-- **Dual Email Support**: Primary login email + secondary corporate backup email for employer contacts.
-- **Authorized Contact Person**: Dedicated fields for company HR officers/representatives.
-- **Admin & JPO Account Creation**: Admins and JPOs share authority to provision employer and jobseeker accounts.
-- **HR Turnover Credential Recovery ("Update Email/Pass")**: In case an assigned HR representative resigns without handing over credentials, Administrators can directly update the employer login email and reset the account password so new HR personnel regain immediate access.
-- **Official Accreditation Certificates**: Admins issue official Certificates of Accreditation (`DMDP-EMP-YYYY-XXXXX`) upon employer verification.
-- **JPO Rejection Loop**: If an employer accreditation application is rejected by Admin, it is returned to the JPO queue with mandatory administrative remarks.
-- **Direct Accreditation Override**: Admins can directly accredit or disaccredit employers with interactive warning confirmations.
+### 3. 🏢 Employer Bulk CSV Job Posting & Hired Applicants Tracking
+- **Bulk CSV Import**: Accredited employers can upload a CSV file (`employer.job-postings.bulk_csv`) to generate multiple job postings at once, with automatic per-row AI screening and strict HTTPS validation on `application_link`.
+- **Preferred Positions & Hired Applicants Table**: The Employer Referred Jobseekers portal now displays each candidate's preferred positions alongside a dedicated **Hired Applicants** summary table.
 
-### 4. 📋 Job Postings & DOLE NSRP Form Compliance
-- **Strict Skills Standardization**: Required skills in job postings align with the National Skills Registration Program (NSRP Form 1).
-- **Skill Input Types**: Standardized skill selections via dropdowns with an **"Others"** free-text input option.
-- **AI Skill-Match Engine**: Cosine similarity algorithm scores applicant competencies against vacancy requirements.
+### 4. 🔐 Enterprise Security, AES-256 Encryption & AI Submission Screening
+- **AES-256 Encryption at Rest**: Custom Eloquent casts (`SafeEncrypted` and `SafeEncryptedArray`) encrypt sensitive jobseeker PII (such as residential addresses and 4Ps household IDs) in the database while remaining backwards-compatible with existing plaintext rows.
+- **Global Input & Upload Security Middleware (`SanitizeAndSecureInputs` + `SecurityUploadService`)**:
+  - Strips `<script>`, `<iframe>`, inline `on*` event handlers, and `javascript:` payloads across form inputs.
+  - Blocks executable/script uploads (`.exe`, `.bat`, `.msi`, `.php`, `.sh`, etc.) by extension, double-extension (e.g. `resume.exe.pdf`), MIME type, and binary magic bytes (`MZ`).
+  - Detects and neutralizes embedded JavaScript actions (`/JavaScript`, `/JS`, `/OpenAction`, `/Launch`, etc.) inside uploaded PDF documents.
+  - Enforces security response headers (`X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`).
+- **Strict HTTPS Link Validation (`SecureHttpsUrl`)**: Rejects insecure `http://` or script-scheme URLs on portfolios and external job application links.
+- **AI Submission Screening (`SubmissionScreeningService`)**: Automatically screens registrations and job postings for fraudulent recruitment language, XSS payloads, anomalies, and insecure URLs, storing `ai_screening_status` and `ai_screening_notes`.
 
-### 5. 🎓 Vocational Training & Digital Certifications
-- **Course & Module Builder**: Trainers author course syllabi, lesson units, and video lecture materials.
-- **Interactive Quizzes**: Trainers configure question banks and passing score thresholds (default: 80%).
-- **Digital Certificates**: Automatic generation and issuance of verifiable completion certificates (`DMDP-CERT-YYYY-XXXXXX`).
+### 5. 🗄️ Automated 1–2 Year Data Retention Policy (Soft Deletes)
+- Added soft-delete support (`deleted_at`) on `users` and `jobseekers` via migration `2026_12_04_000001_add_soft_deletes_and_security_columns`.
+- Added scheduled Artisan command `php artisan jobseekers:prune-unhired` (runs daily via `routes/console.php`, configurable via `--years=1|2`, `--dry-run`, or `TRABAGO_RETENTION_YEARS`) to soft-delete unhired jobseekers after 1–2 years while preserving employed/hired records and logging audit trails.
 
-### 6. 📁 Document Vault & Verification Hub
-- Multi-category vault for Resumes, Government IDs, Technical Licensures, PWD IDs, BIR 2303, SEC/DTI registrations, and Mayor's Business Permits with built-in preview and inspection tools.
+### 6. 📱 Mobile App Overhaul, TrabaGo Branding & Android APK Distribution
+- **Official TrabaGo App Icons & Splash Screen**: Replaced default Expo icons with custom TrabaGo brand assets (`icon.png`, Android adaptive foreground/background, Android 13+ Material You monochrome icon, `splash-icon.png`, and `favicon.png`).
+- **EAS Android APK Builds (`mobile/eas.json`)**: Pre-configured `preview` and `production` APK build profiles for direct sideloading on Android devices.
+- **In-App Server Settings**: Users and testers can switch the backend API URL directly from the mobile Login screen without rebuilding the APK.
+- **UI/UX Enhancements**: Added `ExpandableText` and `SkeletonLoader` components in mobile, `<x-truncated-text>` ("See more / See less") component on web, and refreshed mobile flows across Jobs, Applications, Training, Profile, Credentials Vault, and Registration.
 
-### 7. 📊 Monthly Placement Reports
-- Employers submit monthly placement reports; JPOs inspect and verify hired records; Admins provide final authorization.
+---
+
+## ✨ Core Platform Capabilities
+
+- **User Demographics & Region 7 Inclusions (PSIC / NSRP)**: Supports LGBTQ+, Senior Citizens, PWD, and Immigrant Worker demographics across Cebu, Bohol, Negros Oriental, and Siquijor.
+- **Jobseeker Privacy & Formal Offer Acceptance**: Current employment status remains private from employers; candidates explicitly **Accept** or **Decline** formal job offers before transitioning to **Hired**.
+- **Employer Accreditation & HR Recovery**: Dual corporate emails, official Certificates of Accreditation (`DMDP-EMP-YYYY-XXXXX`), JPO rejection/resubmission loop, and Admin credential recovery ("Update Email/Pass").
+- **Vocational Training & Digital Certificates**: Course modules, trainer-authored quizzes & practical assessments, and verifiable certificates (`DMDP-CERT-YYYY-XXXXXX`).
+- **Document Vault & Monthly Placement Reports**: Multi-document storage with previews plus Employer → JPO → Admin monthly placement reporting workflow.
 
 ---
 
@@ -97,28 +106,30 @@ graph TD
 | **Database** | SQLite / MySQL / Microsoft SQL Server |
 | **Authentication** | Laravel Session Guards & Laravel Sanctum Tokens |
 | **Realtime WebSockets** | Laravel Reverb (Port 8080) |
+| **ID OCR Microservice** | Python 3.12, Flask, PaddleOCR (Port 5000) |
 | **Web Frontend** | Blade Components, TailwindCSS, Alpine.js, Vite |
-| **Mobile Application** | React Native, Expo SDK (Jobseeker interface) |
-| **Testing Suite** | PHPUnit (157 Feature & Unit Tests) |
+| **Mobile Application** | React Native, Expo SDK, Expo Router, EAS Build |
+| **Testing Suite** | PHPUnit Feature & Unit Tests |
 
 ---
 
 ## 🚀 Setup & Installation Guide
 
 ### Prerequisites
-- **PHP 8.2+** with `pdo`, `mbstring`, `openssl`, `curl`, and `fileinfo` extensions
+- **PHP 8.2+** (`pdo`, `mbstring`, `openssl`, `curl`, `fileinfo`, `sqlite3` / `pdo_mysql`)
 - **Composer** (v2+)
 - **Node.js** (v18+) & **npm**
+- **Python 3.12** with `flask` and `paddleocr` installed (for automatic ID OCR verification)
 - **Git**
 
 ---
 
-### Step 1: Clone & Checkout
+### Step 1: Clone & Checkout `jimmy-v2`
 
 ```bash
 git clone https://github.com/lenoj1111/TrabaGo.git
 cd TrabaGo
-git checkout jimmy
+git checkout jimmy-v2
 ```
 
 ---
@@ -126,13 +137,13 @@ git checkout jimmy
 ### Step 2: Install Dependencies
 
 ```bash
-# 1. Install Backend PHP dependencies
+# 1. Backend PHP dependencies
 composer install
 
-# 2. Install Web Frontend dependencies
+# 2. Web frontend dependencies
 npm install
 
-# 3. Install Mobile App dependencies (if working on mobile)
+# 3. Mobile app dependencies (optional, if running or building mobile)
 cd mobile
 npm install
 cd ..
@@ -146,11 +157,11 @@ cd ..
 # Copy root .env file
 cp .env.example .env
 
-# Generate application encryption key
+# Generate application encryption key (also powers AES-256 PII casts)
 php artisan key:generate
 ```
 
-Configure your database in `.env`:
+Verify key settings in `.env`:
 ```env
 APP_NAME=TrabaGo
 APP_ENV=local
@@ -158,16 +169,8 @@ APP_KEY=base64:...
 APP_DEBUG=true
 APP_URL=http://localhost:8000
 
-# SQLite (Default / Recommended for Development)
+# Database (SQLite default, or switch to mysql)
 DB_CONNECTION=sqlite
-
-# Or MySQL:
-# DB_CONNECTION=mysql
-# DB_HOST=127.0.0.1
-# DB_PORT=3306
-# DB_DATABASE=trabago
-# DB_USERNAME=root
-# DB_PASSWORD=
 
 # Laravel Reverb (WebSockets)
 BROADCAST_CONNECTION=reverb
@@ -177,38 +180,51 @@ REVERB_APP_SECRET=reverb-secret-key
 REVERB_HOST="localhost"
 REVERB_PORT=8080
 REVERB_SCHEME="http"
+
+# Python OCR Service
+OCR_SERVER_URL=http://127.0.0.1:5000
+
+# Unhired Jobseeker Retention Period (1 or 2 years)
+TRABAGO_RETENTION_YEARS=1
 ```
+
+If running the mobile app, also configure `mobile/.env`:
+```bash
+cp mobile/.env.example mobile/.env
+```
+Update `EXPO_PUBLIC_REVERB_HOST` (and optionally `EXPO_PUBLIC_API_URL`) in `mobile/.env` to your computer's LAN IPv4 address (check via `ipconfig` on Windows or `ifconfig` on macOS/Linux).
 
 ---
 
 ### Step 4: Database Migrations, Seeding & Storage Link
 
 ```bash
-# Run migrations and seed staff accounts
+# Run all migrations (including soft deletes & AI screening columns) and seed default accounts
 php artisan migrate --seed
 
-# Create storage symbolic link (vital for documents, logos, and certificates)
+# Create storage symbolic link (required for documents, logos, and certificates)
 php artisan storage:link
 ```
 
 ---
 
-## 🖥️ Running the Application
+## 🖥️ How to Run the Full System
 
-Open separate terminal windows for the required services:
+Open separate terminal windows for each service:
 
-### Terminal 1: Laravel Web & API Server
+### Terminal 1: Laravel Web & REST API Server
 ```bash
 php artisan serve --host=0.0.0.0 --port=8000
 ```
-- Web Application: **`http://localhost:8000`**
-- REST API Base: **`http://localhost:8000/api`**
+- **Web Portal:** `http://localhost:8000`
+- **REST API Base:** `http://localhost:8000/api`
+- Using `--host=0.0.0.0` allows physical phones on the same Wi-Fi to reach the API via `http://<YOUR_LAN_IP>:8000/api`.
 
 ### Terminal 2: Web Frontend Assets (Vite)
 ```bash
 npm run dev
-# Or create a production build:
-npm run build
+# Or build static assets once for production:
+# npm run build
 ```
 
 ### Terminal 3: Realtime WebSockets (Laravel Reverb)
@@ -216,21 +232,41 @@ npm run build
 php artisan reverb:start --host=0.0.0.0 --port=8080
 ```
 
-### Terminal 4: ID OCR Service (Required for automatic ID verification)
-Use the Python environment that has PaddleOCR and Flask installed:
+### Terminal 4: ID OCR Microservice (Required for Automatic ID Verification)
 ```powershell
 py -3.12 app\scripts\ocr_server.py
 ```
-Wait for **"Models loaded! Server is ready."** before uploading an ID. The service listens on `127.0.0.1:5000`; Laravel calls it using `OCR_SERVER_URL` in `.env`. Keep it running while testing. The initial start loads the OCR models and may take longer than subsequent scans.
+Wait for **`Models loaded! Server is ready.`** before uploading IDs. The service listens on `127.0.0.1:5000`.
 
-### Terminal 5: Mobile Application (Expo Go - Optional)
+### Terminal 5: Mobile App (Optional — Expo Go or Android APK)
+
+**Option A — Run in Development with Expo Go:**
 ```bash
 cd mobile
 npx expo start -c
 ```
 - Press **`w`** for web browser preview (`http://localhost:8081`).
-- Scan the terminal QR code with the **Expo Go** mobile app.
-- Set `EXPO_PUBLIC_API_URL` in `mobile/.env` to the Laravel computer's current LAN IP when testing on a physical phone.
+- Scan the QR code with **Expo Go** on your phone (make sure phone & PC are on the same Wi-Fi).
+
+**Option B — Build & Share a Standalone Android APK (EAS Build):**
+```bash
+cd mobile
+eas login
+eas build --platform android --profile preview
+```
+- Once finished, share the generated `.apk` download link (or QR code from Expo) with team members.
+- Teammates on a different network or local server can change the API URL directly inside the APK using the **Server Settings** button on the mobile Login screen.
+
+### Optional: Data Retention Scheduler
+To run scheduled jobs locally (such as the daily unhired jobseeker soft-delete retention job):
+```bash
+# Run Laravel scheduler continuously
+php artisan schedule:work
+
+# Or preview / execute the retention policy manually
+php artisan jobseekers:prune-unhired --years=1 --dry-run
+php artisan jobseekers:prune-unhired --years=1
+```
 
 ---
 
@@ -250,44 +286,52 @@ All default seeded accounts use the password: **`password123`**
 
 ## 🧪 Testing & Verification
 
-Run automated test suites with PHPUnit:
-
 ```bash
-# Run all feature and unit tests
+# Run full PHPUnit test suite
 php artisan test
 
-# Run Admin Accreditation, Security & Credential Management tests
+# Run Panelist Enhancements tests (OCR, matching, AES-256, CSV, security, retention)
+php artisan test --filter=PanelistEnhancementsTest
+
+# Run Admin Accreditation & Security tests
 php artisan test --filter=AdminAccreditationAndSecurityTest
 
-# Run Offer Acceptance and Demographics tests
-php artisan test --filter=OfferAcceptanceFlowTest
+# Verify Mobile TypeScript types
+cd mobile && npx tsc --noEmit
 ```
 
 ---
 
-## 📤 How to Push Code to the `jimmy` Branch
+## 📤 How to Push Code to `jimmy-v2`
 
-If you are working on your local branch (e.g. `jimmy-v2`) and want to push your commits to the remote `jimmy` branch:
+> **Tip:** Avoid committing large Word documents (`*.docx`) or Python cache folders (`app/scripts/__pycache__/`).
 
-### Option A: Push Local `jimmy-v2` directly to Remote `jimmy`
+### Recommended: Commit & Push Directly to `origin/jimmy-v2`
+Works even if you are currently on another branch (such as `zel-main`):
 ```bash
-# Push your current commits to origin/jimmy
-git push origin jimmy-v2:jimmy
+# 1. Stage project changes (excluding .docx files)
+git add app bootstrap config database mobile public resources routes tests README.md package.json package-lock.json
+
+# 2. Ensure Python cache is not staged
+git reset -- app/scripts/__pycache__
+
+# 3. Commit your changes
+git commit -m "feat: panelist security/AI enhancements, TrabaGo app icons, EAS APK config, and README updates"
+
+# 4. Push directly to remote jimmy-v2
+git push origin HEAD:jimmy-v2
+
+# 5. (Optional) Sync your local jimmy-v2 branch to the new commit
+git branch -f jimmy-v2 HEAD
 ```
 
-### Option B: Merge into Local `jimmy` Branch and Push
+### Standard Flow (When Already Checked Out on `jimmy-v2`)
 ```bash
-# 1. Fetch latest changes from remote
-git fetch origin
-
-# 2. Switch to or create local jimmy tracking branch
-git checkout -B jimmy origin/jimmy
-
-# 3. Merge your updates from jimmy-v2
-git merge jimmy-v2
-
-# 4. Push to remote jimmy
-git push origin jimmy
+git checkout jimmy-v2
+git add app bootstrap config database mobile public resources routes tests README.md package.json package-lock.json
+git reset -- app/scripts/__pycache__
+git commit -m "your commit message"
+git push origin jimmy-v2
 ```
 
 ---

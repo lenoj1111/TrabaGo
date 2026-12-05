@@ -365,9 +365,11 @@ $isProfileComplete = $jobseeker->isProfileAndDocumentsComplete();
                         <!-- Position Overview -->
                         <div class="space-y-2">
                             <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Position Overview</h4>
-                            <p class="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                                {{ $job->description ?: 'No detailed description provided.' }}
-                            </p>
+                            <x-truncated-text
+                                :text="$job->description ?: 'No detailed description provided.'"
+                                :limit="180"
+                                textClass="text-sm text-slate-700 leading-relaxed"
+                            />
                         </div>
 
                         <!-- Qualifications -->

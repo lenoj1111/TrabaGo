@@ -7,6 +7,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() !== 'sqlsrv') {
+            return;
+        }
+
         DB::statement("ALTER TABLE [job_applications] DROP CONSTRAINT [CK_job_applications_status]");
         DB::statement("
             ALTER TABLE [job_applications] 
@@ -17,6 +21,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (DB::getDriverName() !== 'sqlsrv') {
+            return;
+        }
+
         DB::statement("ALTER TABLE [job_applications] DROP CONSTRAINT [CK_job_applications_status]");
         DB::statement("
             ALTER TABLE [job_applications] 

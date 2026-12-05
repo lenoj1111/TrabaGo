@@ -20,6 +20,18 @@ import { applicationService } from '../../src/services/applicationService';
 import { JobApplicationItem, ApplicationCounts } from '../../src/types';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
 import { useAuth } from '../../src/context/AuthContext';
+import { SkeletonCardList } from '../../src/components/SkeletonLoader';
+
+const STAGE_STEPS = ['Applied', 'Review', 'Interview', 'Hired'] as const;
+
+const getApplicationStageIndex = (status: string): number => {
+  const s = (status || '').toLowerCase();
+  if (s.includes('hire') || s.includes('placed') || s.includes('accept')) return 3;
+  if (s.includes('offer')) return 3;
+  if (s.includes('interview')) return 2;
+  if (s.includes('review') || s.includes('shortlist')) return 1;
+  return 0;
+};
 
 export default function ApplicationsScreen() {
   const router = useRouter();
@@ -248,11 +260,24 @@ export default function ApplicationsScreen() {
     const isVirtual = (item.interviewMode || item.interview_mode || '').toLowerCase().includes('virtual') || (venue && venue.startsWith('http'));
     const companyName = item.company || item.company_name || 'DMDP Partner Employer';
     const companyInitial = companyName.charAt(0).toUpperCase();
+    const isClosed = (item.status || '').toLowerCase().includes('reject') ||
+      (item.status || '').toLowerCase().includes('decline') ||
+      (item.status || '').toLowerCase().includes('withdrawn');
+    const stageIndex = getApplicationStageIndex(item.status);
+    const jobTargetId = item.jobId || item.job_id;
 
     return (
       <View style={[styles.card, isOffer && styles.cardOffer]}>
-        {/* Card Header */}
-        <View style={styles.cardHeader}>
+        {/* Card Header (tappable to view job details) */}
+        <TouchableOpacity
+          style={styles.cardHeader}
+          activeOpacity={0.78}
+          disabled={!jobTargetId}
+          onPress={() => {
+            if (jobTargetId) {
+              router.push({ pathname: '/jobs/[id]', params: { id: jobTargetId } });
+            }
+          }}>
           <View style={styles.avatarPlaceholder}>
             <Text style={styles.avatarText}>{companyInitial}</Text>
           </View>
@@ -269,7 +294,43 @@ export default function ApplicationsScreen() {
               {statusInfo.label}
             </Text>
           </View>
-        </View>
+        </TouchableOpacity>
+
+        {/* Visual Hiring Progress Stepper for Active Applications */}
+        {!isClosed && (
+          <View style={styles.stageRow}>
+            {STAGE_STEPS.map((label, idx) => {
+              const reached = idx <= stageIndex;
+              const isCurrent = idx === stageIndex;
+              const stepLabel = idx === 3 && isOffer ? 'Offer' : label;
+              return (
+                <React.Fragment key={label}>
+                  <View style={styles.stageStep}>
+                    <View
+                      style={[
+                        styles.stageDot,
+                        reached && styles.stageDotActive,
+                        isCurrent && styles.stageDotCurrent,
+                      ]}>
+                      {reached && <Ionicons name="checkmark" size={9} color={COLORS.white} />}
+                    </View>
+                    <Text
+                      style={[
+                        styles.stageLabel,
+                        reached && styles.stageLabelActive,
+                      ]}
+                      numberOfLines={1}>
+                      {stepLabel}
+                    </Text>
+                  </View>
+                  {idx < STAGE_STEPS.length - 1 && (
+                    <View style={[styles.stageLine, idx < stageIndex && styles.stageLineActive]} />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </View>
+        )}
 
         {/* Job Offer Extended Action Box */}
         {isOffer && (
@@ -537,10 +598,7 @@ export default function ApplicationsScreen() {
 
       {/* Main List */}
       {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Loading your applications...</Text>
-        </View>
+        <SkeletonCardList count={3} />
       ) : (
         <FlatList
           data={filteredApplications}
@@ -584,12 +642,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.md,
-    borderWidth: 1.5,
-    borderColor: COLORS.emerald300,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    ...SHADOWS.sm,
   },
   employedHeaderIcon: {
     width: 40,
@@ -598,39 +655,35 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.emerald50,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.emerald200,
   },
   employedHeaderTag: {
     fontSize: 10,
-    fontWeight: '800',
-    color: COLORS.emerald800,
+    fontWeight: '700',
+    color: COLORS.emerald700,
     textTransform: 'uppercase',
+    letterSpacing: 0.4,
   },
   employedHeaderCompany: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.slate900,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.navy,
     marginTop: 1,
   },
   resignationBtn: {
     backgroundColor: COLORS.surfaceSubtle,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: BORDER_RADIUS.sm,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: BORDER_RADIUS.full,
   },
   resignationBtnText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.slate700,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
   },
   tabsWrapper: {
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.borderLight,
-    ...SHADOWS.sm,
   },
   tabsScrollView: {
     maxHeight: 52,
@@ -649,13 +702,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
   tabItemActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-    ...SHADOWS.sm,
+    backgroundColor: COLORS.navy,
   },
   tabItemText: {
     fontSize: 12,
@@ -667,13 +716,12 @@ const styles = StyleSheet.create({
   },
   tabItemOffer: {
     backgroundColor: COLORS.emerald50,
-    borderColor: COLORS.emerald200,
     flexDirection: 'row',
     gap: 4,
   },
   tabItemOfferText: {
-    color: COLORS.emerald800,
-    fontWeight: '700',
+    color: COLORS.emerald700,
+    fontWeight: '600',
   },
   listContent: {
     padding: SPACING.lg,
@@ -685,11 +733,10 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.sm,
   },
   cardOffer: {
-    borderWidth: 2,
-    borderColor: COLORS.emerald400,
+    borderWidth: 1,
+    borderColor: COLORS.emerald300,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -699,17 +746,15 @@ const styles = StyleSheet.create({
   avatarPlaceholder: {
     width: 40,
     height: 40,
-    borderRadius: BORDER_RADIUS.md,
-    backgroundColor: COLORS.primaryUltraLight,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
+    borderRadius: BORDER_RADIUS.lg,
+    backgroundColor: COLORS.surfaceSubtle,
     justifyContent: 'center',
     alignItems: 'center',
   },
   avatarText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.primaryDark,
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.navy,
   },
   jobTitle: {
     fontSize: 15,
@@ -719,7 +764,7 @@ const styles = StyleSheet.create({
   },
   companyName: {
     fontSize: 12,
-    color: COLORS.textSecondary,
+    color: COLORS.textMuted,
     fontWeight: '500',
     marginTop: 2,
   },
@@ -727,19 +772,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: BORDER_RADIUS.full,
-    borderWidth: 1,
+    borderWidth: 0,
   },
   statusBadgeText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   offerBox: {
     marginTop: SPACING.md,
     backgroundColor: COLORS.emerald50,
-    borderRadius: BORDER_RADIUS.md,
+    borderRadius: BORDER_RADIUS.lg,
     padding: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.emerald200,
   },
   offerHeader: {
     flexDirection: 'row',
@@ -749,13 +792,13 @@ const styles = StyleSheet.create({
   },
   offerTitle: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
     color: COLORS.emerald800,
   },
   offerText: {
     fontSize: 12,
-    color: COLORS.slate700,
-    lineHeight: 16,
+    color: COLORS.textSecondary,
+    lineHeight: 17,
   },
   offerBtnRow: {
     flexDirection: 'row',
@@ -765,32 +808,31 @@ const styles = StyleSheet.create({
   },
   acceptOfferBtn: {
     flex: 1,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 10,
+    backgroundColor: COLORS.navy,
+    paddingVertical: 11,
     paddingHorizontal: SPACING.md,
-    borderRadius: BORDER_RADIUS.md,
+    borderRadius: BORDER_RADIUS.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    ...SHADOWS.sm,
   },
   acceptOfferText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
     color: COLORS.white,
   },
   declineOfferBtn: {
-    paddingVertical: 10,
+    paddingVertical: 11,
     paddingHorizontal: SPACING.md,
-    borderRadius: BORDER_RADIUS.md,
+    borderRadius: BORDER_RADIUS.lg,
     borderWidth: 1,
     borderColor: COLORS.dangerBorder,
     backgroundColor: COLORS.white,
   },
   declineOfferText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: COLORS.danger,
   },
   interviewBox: {
@@ -1016,5 +1058,56 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: COLORS.white,
+  },
+  stageRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: SPACING.md,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.xs,
+    backgroundColor: COLORS.slate50,
+    borderRadius: BORDER_RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  stageStep: {
+    alignItems: 'center',
+    width: 54,
+  },
+  stageDot: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: COLORS.slate200,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stageDotActive: {
+    backgroundColor: COLORS.primary,
+  },
+  stageDotCurrent: {
+    borderWidth: 2,
+    borderColor: COLORS.emerald200,
+  },
+  stageLabel: {
+    fontSize: 9,
+    fontWeight: '600',
+    color: COLORS.slate400,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  stageLabelActive: {
+    color: COLORS.navy,
+    fontWeight: '700',
+  },
+  stageLine: {
+    flex: 1,
+    height: 2,
+    backgroundColor: COLORS.slate200,
+    marginTop: 8,
+    marginHorizontal: -6,
+  },
+  stageLineActive: {
+    backgroundColor: COLORS.primary,
   },
 });

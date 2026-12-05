@@ -735,13 +735,10 @@ class TrainerPortalController extends Controller
         }
 
         // Store certificate in jobseeker Document Hub vault (training_certificates)
-        $jobseekerDetail = DB::table('jobseeker_details')->where('jobseeker_id', $enrollment->jobseeker_id)->first();
-        $existingCerts = [];
-        if ($jobseekerDetail && !empty($jobseekerDetail->training_certificates)) {
-            $existingCerts = is_array($jobseekerDetail->training_certificates)
-                ? $jobseekerDetail->training_certificates
-                : (json_decode($jobseekerDetail->training_certificates, true) ?: []);
-        }
+        $jobseekerDetail = \App\Models\JobseekerDetail::firstOrNew(['jobseeker_id' => $enrollment->jobseeker_id]);
+        $existingCerts = is_array($jobseekerDetail->training_certificates)
+            ? $jobseekerDetail->training_certificates
+            : [];
 
         // Filter out if this enrollment was previously added
         $existingCerts = array_values(array_filter(
@@ -764,12 +761,8 @@ class TrainerPortalController extends Controller
         ];
         $existingCerts[] = $newCertDoc;
 
-        DB::table('jobseeker_details')->updateOrInsert(
-            ['jobseeker_id' => $enrollment->jobseeker_id],
-            [
-                'training_certificates' => json_encode($existingCerts),
-            ]
-        );
+        $jobseekerDetail->training_certificates = $existingCerts;
+        $jobseekerDetail->save();
 
         // Send celebratory notification with download details
         if ($enrollment->user_id) {

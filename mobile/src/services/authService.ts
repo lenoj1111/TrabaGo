@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { apiClient, AUTH_TOKEN_KEY, USER_DATA_KEY } from './apiClient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { UserProfile } from '../types';
@@ -227,7 +228,7 @@ export const authService = {
 
   async removeSkill(idOrName: string | number): Promise<{ success: boolean; skills?: string[]; message?: string }> {
     try {
-      const response = await apiClient.delete(`/auth/skills/${idOrName}`);
+      const response = await apiClient.delete(`/auth/skills/${encodeURIComponent(String(idOrName))}`);
       return {
         success: true,
         skills: response.data.skills,
@@ -256,6 +257,52 @@ export const authService = {
       return {
         success: false,
         message: err.response?.data?.message || 'Failed to change password.',
+      };
+    }
+  },
+
+  async uploadProfilePhoto(
+    uri: string,
+    fileName: string,
+    mimeType: string
+  ): Promise<{ success: boolean; user?: UserProfile; profile_photo_url?: string; message?: string }> {
+    try {
+      const formData = new FormData();
+
+      if (Platform.OS === 'web') {
+        const res = await fetch(uri);
+        const blob = await res.blob();
+        formData.append('profile_photo', blob, fileName || 'profile.jpg');
+      } else {
+        formData.append('profile_photo', {
+          uri,
+          name: fileName || 'profile.jpg',
+          type: mimeType || 'image/jpeg',
+        } as any);
+      }
+
+      const response = await apiClient.post('/auth/profile-photo', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+        timeout: 60000,
+      });
+
+      const userData = response.data?.user;
+      if (userData) {
+        await AsyncStorage.setItem(USER_DATA_KEY, JSON.stringify(userData));
+      }
+
+      return {
+        success: true,
+        user: userData,
+        profile_photo_url: response.data?.profile_photo_url,
+        message: response.data?.message || 'Profile photo updated successfully!',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err.response?.data?.message || err.message || 'Failed to upload profile photo.',
       };
     }
   },

@@ -61,15 +61,25 @@ export default function ApplyJobModal() {
 
       // If document was selected, upload first
       if (selectedFile) {
+        if (selectedFile.size && selectedFile.size > 5 * 1024 * 1024) {
+          Alert.alert('File Too Large', 'The selected resume exceeds the 5MB maximum limit. Please choose a smaller file.');
+          return;
+        }
+
         const uploadRes = await documentService.uploadDocument(
           selectedFile.uri,
           selectedFile.name,
           selectedFile.mimeType || 'application/pdf',
           'resume'
         );
-        if (uploadRes.success && uploadRes.filePath) {
-          uploadedFilePath = uploadRes.filePath;
+        if (!uploadRes.success) {
+          Alert.alert(
+            'Resume Upload Failed',
+            uploadRes.message || 'Unable to upload your resume. Please try another file or remove the attachment.'
+          );
+          return;
         }
+        uploadedFilePath = uploadRes.filePath;
       }
 
       const res = await applicationService.apply({

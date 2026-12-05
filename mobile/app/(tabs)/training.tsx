@@ -14,10 +14,10 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { trainingService } from '../../src/services/trainingService';
-import { authService } from '../../src/services/authService';
-import { TrainingProgramItem, UserProfile } from '../../src/types';
+import { TrainingProgramItem } from '../../src/types';
 import { COLORS, SPACING, BORDER_RADIUS, SHADOWS } from '../../src/constants/theme';
 import { useAuth } from '../../src/context/AuthContext';
+import { SkeletonCardList } from '../../src/components/SkeletonLoader';
 
 export default function TrainingScreen() {
   const router = useRouter();
@@ -155,12 +155,24 @@ export default function TrainingScreen() {
           {isCompleted ? (
             <View style={styles.completedBadge}>
               <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
-              <Text style={styles.completedBadgeText}>Completed ({score ?? 100}%)</Text>
+              <Text style={styles.completedBadgeText}>Certified ({score ?? 100}%)</Text>
             </View>
           ) : isEnrolled ? (
             <View style={styles.enrolledBadge}>
-              <Ionicons name="time" size={14} color={COLORS.warning} />
-              <Text style={styles.enrolledBadgeText}>In Progress</Text>
+              <Ionicons
+                name={item.passed ? 'checkmark-circle' : item.review_status === 'pending' ? 'hourglass-outline' : 'time'}
+                size={14}
+                color={item.passed ? COLORS.emerald700 : COLORS.warning}
+              />
+              <Text style={[styles.enrolledBadgeText, item.passed && { color: COLORS.emerald700 }]}>
+                {item.passed
+                  ? 'Passed • Demo Pending'
+                  : item.review_status === 'pending'
+                    ? 'Awaiting Review'
+                    : item.review_status === 'needs_retake'
+                      ? 'Retake Available'
+                      : 'In Progress'}
+              </Text>
             </View>
           ) : (
             <View style={styles.availableBadge}>
@@ -294,7 +306,7 @@ export default function TrainingScreen() {
       <View style={styles.banner}>
         <View style={{ flex: 1 }}>
           <View style={styles.badgePill}>
-            <Ionicons name="sparkles" size={11} color={COLORS.white} />
+            <Ionicons name="sparkles" size={11} color={COLORS.emerald700} />
             <Text style={styles.badgePillText}>DMDP Skills & Enrollment Hub</Text>
           </View>
           <Text style={styles.bannerTitle}>Vocational Skills & Enrollments</Text>
@@ -348,10 +360,7 @@ export default function TrainingScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Loading training courses & skills...</Text>
-        </View>
+        <SkeletonCardList count={3} />
       ) : (
         <FlatList
           data={filteredTrainings}
@@ -436,64 +445,66 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
   },
   banner: {
-    backgroundColor: COLORS.primaryDark,
-    padding: SPACING.lg,
-    borderBottomLeftRadius: BORDER_RADIUS.xl,
-    borderBottomRightRadius: BORDER_RADIUS.xl,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderLight,
   },
   badgePill: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    paddingHorizontal: 8,
+    backgroundColor: COLORS.emerald50,
+    paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: BORDER_RADIUS.full,
-    marginBottom: 6,
+    marginBottom: 8,
   },
   badgePillText: {
     fontSize: 10,
-    fontWeight: 'bold',
-    color: COLORS.white,
-    letterSpacing: 0.5,
+    fontWeight: '700',
+    color: COLORS.emerald700,
+    letterSpacing: 0.4,
   },
   bannerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: COLORS.white,
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.navy,
+    letterSpacing: -0.3,
   },
   bannerSubtitle: {
-    fontSize: 12,
-    color: COLORS.primaryUltraLight,
+    fontSize: 13,
+    color: COLORS.textMuted,
     marginTop: 4,
-    lineHeight: 16,
+    lineHeight: 18,
   },
   statsGrid: {
     flexDirection: 'row',
     paddingHorizontal: SPACING.lg,
-    marginTop: -SPACING.md,
+    marginTop: SPACING.md,
     gap: SPACING.sm,
   },
   statCard: {
     flex: 1,
     backgroundColor: COLORS.white,
-    borderRadius: BORDER_RADIUS.lg,
+    borderRadius: BORDER_RADIUS.xl,
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.sm,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.sm,
   },
   statNumber: {
     fontSize: 18,
-    fontWeight: '900',
-    color: COLORS.primary,
+    fontWeight: '700',
+    color: COLORS.navy,
   },
   statLabel: {
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '500',
     color: COLORS.textMuted,
     marginTop: 2,
   },
@@ -501,23 +512,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    gap: SPACING.sm,
+    gap: SPACING.xs,
   },
   filterPill: {
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: BORDER_RADIUS.full,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceSubtle,
   },
   filterPillActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
+    backgroundColor: COLORS.navy,
   },
   filterText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: COLORS.textSecondary,
   },
   filterTextActive: {
@@ -530,11 +538,10 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: COLORS.white,
-    borderRadius: BORDER_RADIUS.lg,
+    borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    ...SHADOWS.sm,
   },
   cardTopBar: {
     flexDirection: 'row',
@@ -546,22 +553,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: BORDER_RADIUS.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BORDER_RADIUS.full,
   },
   typeOnline: {
-    backgroundColor: COLORS.primaryUltraLight,
+    backgroundColor: COLORS.emerald50,
   },
   typeOnsite: {
     backgroundColor: COLORS.purpleBg,
   },
   typeBadgeText: {
     fontSize: 10,
-    fontWeight: 'bold',
+    fontWeight: '600',
   },
   typeOnlineText: {
-    color: COLORS.primaryDark,
+    color: COLORS.emerald700,
   },
   typeOnsiteText: {
     color: COLORS.purple,
@@ -570,39 +577,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: BORDER_RADIUS.sm,
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
+    backgroundColor: COLORS.emerald50,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BORDER_RADIUS.full,
   },
   completedBadgeText: {
     fontSize: 10,
-    fontWeight: 'bold',
-    color: '#065F46',
+    fontWeight: '600',
+    color: COLORS.emerald700,
   },
   enrolledBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     backgroundColor: COLORS.warningBg,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: BORDER_RADIUS.sm,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BORDER_RADIUS.full,
   },
   enrolledBadgeText: {
     fontSize: 10,
-    fontWeight: 'bold',
-    color: COLORS.warning,
+    fontWeight: '600',
+    color: COLORS.amberDark,
   },
   availableBadge: {
     backgroundColor: COLORS.surfaceSubtle,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: BORDER_RADIUS.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BORDER_RADIUS.full,
   },
   availableBadgeText: {
     fontSize: 10,
@@ -612,13 +615,13 @@ const styles = StyleSheet.create({
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginTop: 2,
+    marginTop: 4,
   },
   iconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: BORDER_RADIUS.md,
-    backgroundColor: COLORS.primaryUltraLight,
+    width: 42,
+    height: 42,
+    borderRadius: BORDER_RADIUS.lg,
+    backgroundColor: COLORS.surfaceSubtle,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: SPACING.md,
@@ -627,12 +630,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: 15,
-    fontWeight: 'bold',
+    fontSize: 16,
+    fontWeight: '700',
     color: COLORS.navy,
+    letterSpacing: -0.2,
   },
   subtitle: {
-    fontSize: 11,
+    fontSize: 12,
     color: COLORS.textMuted,
     marginTop: 2,
   },
@@ -650,8 +654,8 @@ const styles = StyleSheet.create({
   },
   skillsLabel: {
     fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
+    fontWeight: '600',
+    color: COLORS.textMuted,
   },
   skillsPillContainer: {
     flexDirection: 'row',
@@ -662,36 +666,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: BORDER_RADIUS.sm,
-    borderWidth: 1,
+    borderRadius: BORDER_RADIUS.full,
   },
   skillPillEarned: {
-    backgroundColor: COLORS.primaryUltraLight,
-    borderColor: COLORS.primaryLight,
+    backgroundColor: COLORS.emerald50,
   },
   skillPillPending: {
     backgroundColor: COLORS.surfaceSubtle,
-    borderColor: COLORS.border,
   },
   skillPillText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '500',
     color: COLORS.textSecondary,
   },
   skillPillTextEarned: {
-    color: COLORS.primaryDark,
-    fontWeight: 'bold',
+    color: COLORS.emerald700,
+    fontWeight: '600',
   },
   verifiedTag: {
     fontSize: 8,
-    fontWeight: '900',
+    fontWeight: '700',
     backgroundColor: COLORS.primary,
     color: COLORS.white,
-    paddingHorizontal: 4,
+    paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: 3,
+    borderRadius: BORDER_RADIUS.full,
     marginLeft: 2,
   },
   metaRow: {
@@ -708,8 +709,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   metaText: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
+    fontSize: 12,
+    color: COLORS.textMuted,
   },
   cardFooter: {
     marginTop: SPACING.md,
@@ -730,14 +731,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.purpleBg,
-    paddingVertical: 9,
-    borderRadius: BORDER_RADIUS.md,
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
+    paddingVertical: 10,
+    borderRadius: BORDER_RADIUS.lg,
   },
   certBtnText: {
     fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: '600',
     color: COLORS.purple,
   },
   reviewQuizBtn: {
@@ -745,7 +744,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 9,
+    paddingVertical: 10,
   },
   reviewQuizBtnText: {
     fontSize: 12,
@@ -758,12 +757,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     backgroundColor: COLORS.primary,
-    paddingVertical: 10,
-    borderRadius: BORDER_RADIUS.md,
+    paddingVertical: 11,
+    borderRadius: BORDER_RADIUS.lg,
   },
   continueBtnText: {
-    fontSize: 12,
-    fontWeight: 'bold',
+    fontSize: 13,
+    fontWeight: '600',
     color: COLORS.white,
   },
   enrollBtn: {
@@ -771,13 +770,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.primaryDark,
-    paddingVertical: 10,
-    borderRadius: BORDER_RADIUS.md,
+    backgroundColor: COLORS.navy,
+    paddingVertical: 11,
+    borderRadius: BORDER_RADIUS.lg,
   },
   enrollBtnText: {
-    fontSize: 12,
-    fontWeight: 'bold',
+    fontSize: 13,
+    fontWeight: '600',
     color: COLORS.white,
   },
   centerContainer: {

@@ -12,6 +12,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
 class AuthController extends Controller
@@ -177,7 +178,13 @@ class AuthController extends Controller
             'accountStatus' => $user->account_status ?? ($isVerified ? 'verified' : ($user->is_approved ? 'pending_review' : 'unverified')),
             'is_profile_complete' => $isProfileComplete,
             'missing_requirements' => array_values($missingRequirements),
-            'avatar' => null,
+            'profile_photo' => $jobseeker->profile_photo ?? null,
+            'profile_photo_url' => ($jobseeker && $jobseeker->profile_photo)
+                ? request()->getSchemeAndHttpHost() . '/storage/' . ltrim($jobseeker->profile_photo, '/')
+                : null,
+            'avatar' => ($jobseeker && $jobseeker->profile_photo)
+                ? request()->getSchemeAndHttpHost() . '/storage/' . ltrim($jobseeker->profile_photo, '/')
+                : null,
         ];
     }
 
@@ -1058,6 +1065,92 @@ class AuthController extends Controller
             'success' => true,
             'message' => 'Your password has been changed successfully.',
         ]);
+    }
+
+    /**
+     * Upload or update the authenticated jobseeker's profile photo.
+     */
+    public function uploadProfilePhoto(Request $request)
+    {
+        $user = $request->user();
+        if (!$user || $user->role !== 'jobseeker') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Access restricted. Only Jobseekers can upload a profile photo.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'profile_photo' => 'required|image|mimes:jpeg,png,jpg,gif,webp|max:5120',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $jobseeker = $user->jobseeker;
+        if (!$jobseeker) {
+            $jobseeker = Jobseeker::create([
+                'user_id' => $user->user_id,
+                'first_name' => explode('@', $user->email)[0] ?? 'Jobseeker',
+                'last_name' => '',
+                'email' => $user->email,
+                'employment_status' => 'Looking for job',
+                'citizenship' => 'Filipino',
+            ]);
+        }
+
+        if ($jobseeker->profile_photo && Storage::disk('public')->exists($jobseeker->profile_photo)) {
+            Storage::disk('public')->delete($jobseeker->profile_photo);
+        }
+
+        $path = $request->file('profile_photo')->store('profile_photos', 'public');
+        $jobseeker->update(['profile_photo' => $path]);
+
+        $freshUser = User::with(['jobseeker.details', 'jobseeker.skills', 'jobseeker.preferences', 'jobseeker.socialStatus', 'profile'])
+            ->find($user->user_id);
+        $formattedUser = $this->formatUserProfile($freshUser);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Profile photo updated successfully!',
+            'profile_photo' => $path,
+            'profile_photo_url' => $formattedUser['profile_photo_url'],
+            'user' => $formattedUser,
+        ]);
+    }
+
+    /**
+     * OCR scan endpoint for Mobile initial registration auto-fill.
+     */
+    public function scanRegistrationId(Request $request, \App\Services\IdDocumentVerificationService $ocrService)
+    {
+        $validator = Validator::make($request->all(), [
+            'id_image' => 'required|file|mimes:jpg,jpeg,png,webp,bmp|max:8192',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $path = $request->file('id_image')->store('temp_ocr', 'local');
+        $absolutePath = Storage::disk('local')->path($path);
+
+        try {
+            $result = $ocrService->extractRegistrationFields($absolutePath);
+        } finally {
+            Storage::disk('local')->delete($path);
+        }
+
+        return response()->json($result, $result['success'] ? 200 : 422);
     }
 
     /**

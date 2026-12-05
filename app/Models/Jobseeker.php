@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Jobseeker extends Model
 {
+    use SoftDeletes;
     /**
      * The table associated with the model.
      *
@@ -48,6 +50,11 @@ class Jobseeker extends Model
         'hired_company',
         'id_scan_tries',
         'id_scan_error',
+        'ai_screening_status',
+        'ai_screening_notes',
+        'created_at',
+        'updated_at',
+        'deleted_at',
     ];
 
     /**
@@ -132,7 +139,28 @@ class Jobseeker extends Model
     {
         return [
             'birth_date' => 'date',
+            'created_at' => 'datetime',
+            'updated_at' => 'datetime',
+            'deleted_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Get the jobseeker's preferred/primary job positions in priority order.
+     *
+     * @return array<int, string>
+     */
+    public function getPreferredPositionsAttribute(): array
+    {
+        $prefs = $this->relationLoaded('preferences') ? $this->getRelation('preferences') : $this->preferences;
+        if (!$prefs) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map(
+            fn ($v) => trim((string) $v),
+            [$prefs->occupation1, $prefs->occupation2, $prefs->occupation3]
+        ), fn ($v) => $v !== '')));
     }
 
     // =============================================
@@ -287,10 +315,7 @@ class Jobseeker extends Model
             $missing['education'] = 'Educational Background';
         }
 
-        // Skills Check
-        if ($this->skills()->count() === 0) {
-            $missing['skills'] = 'At least 1 Skill listed';
-        }
+        // 21st Century Skills are optional during registration and profile verification.
 
         // 2. Required Documents (Document Hub)
         // All documents are optional except for Government-Issued Valid ID
