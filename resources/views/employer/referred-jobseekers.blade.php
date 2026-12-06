@@ -16,6 +16,8 @@
     offerSalary: '',
     offerStartDate: '',
     offerNotes: '',
+    interviewMode: 'online',
+    interviewLocation: '',
     openView(app) {
         this.selectedApp = app;
         this.viewModal = true;
@@ -43,7 +45,27 @@
         this.offerStartDate = startDate;
         this.offerNotes = notes;
         this.offerModal = true;
-    }
+    },
+    validateInterviewLocation(event) {
+        event.preventDefault();
+
+        if (this.interviewMode === 'online') {
+            const value = this.interviewLocation.trim();
+
+            try {
+                const url = new URL(value);
+                if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) {
+                    throw new Error('Invalid meeting link');
+                }
+            } catch (error) {
+                alert('Please enter a valid meeting link beginning with http:// or https://.');
+                return false;
+            }
+        }
+
+        event.target.submit();
+        return true;
+    },
 }" class="min-h-screen bg-slate-50/80 px-4 py-8 sm:px-6 lg:px-8">
     <div class="w-full max-w-[1680px] mx-auto space-y-8">
 
@@ -412,7 +434,7 @@
 
                     </div>
                     @empty
-                    <div class="col-span-full rounded-3xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-400">
+                    <div class="col-span-full rounded-3xl border border-dashed border-slate-303 bg-white p-12 text-center text-slate-400">
                         No candidates found matching the selected criteria. When jobseekers apply or are endorsed by the DMDP Placement Officer, they appear here.
                     </div>
                     @endforelse
@@ -478,7 +500,7 @@
                                     <span class="text-[11px] font-semibold text-slate-400" x-text="selectedApp.work_experience.length + (selectedApp.work_experience.length === 1 ? ' record' : ' records')"></span>
                                 </div>
                                 <template x-if="selectedApp.work_experience.length === 0">
-                                    <div class="rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-xs text-slate-400">No work experience listed.</div>
+                                    <div class="rounded-lg border border-dashed border-slate-303 px-4 py-6 text-center text-xs text-slate-400">No work experience listed.</div>
                                 </template>
                                 <div class="space-y-3">
                                     <template x-for="(experience, index) in selectedApp.work_experience" :key="index">
@@ -615,7 +637,7 @@
                 <button @click="interviewModal = false" class="text-slate-400 hover:text-slate-700 text-2xl font-bold">&times;</button>
             </div>
 
-            <form :action="'/employer/applicants/' + selectedAppId + '/status'" method="POST" class="space-y-4">
+            <form :action="'/employer/applicants/' + selectedAppId + '/status'" method="POST" @submit="validateInterviewLocation($event)" class="space-y-4">
                 @csrf
                 <input type="hidden" name="action" value="interview">
 
@@ -627,16 +649,18 @@
 
                 <div class="space-y-1">
                     <label class="block text-xs font-bold uppercase tracking-wider text-slate-700">Interview Format *</label>
-                    <select name="interview_mode" required class="w-full rounded-2xl border border-slate-200 px-4 py-3 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none">
+                    <select name="interview_mode" x-model="interviewMode" required class="w-full rounded-2xl border border-slate-200 px-4 py-3 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none">
                         <option value="online">Online (Video Meeting)</option>
                         <option value="onsite">On-site (Company Office)</option>
                     </select>
                 </div>
 
                 <div class="space-y-1">
-                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-700">Meeting Link or Office Location *</label>
-                    <input type="text" name="interview_location" required placeholder="e.g. https://meet.google.com/xyz or 5th Flr IT Tower"
-                        class="w-full rounded-2xl border border-slate-200 px-4 py-3 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-700" x-text="interviewMode === 'online' ? 'Meeting Link *' : 'Office Location *'"></label>
+                    <input type="text" name="interview_location" x-model="interviewLocation" required
+                        :placeholder="interviewMode === 'online' ? 'e.g. https://meet.google.com/abc-defg-hij' : 'e.g. 5th Floor, IT Tower, Davao City'"
+                        :class="interviewMode === 'online' ? 'focus:border-blue-500 focus:ring-2 focus:ring-blue-400' : 'focus:border-emerald-500 focus:ring-2 focus:ring-emerald-400'"
+                        class="w-full rounded-2xl border border-slate-200 px-4 py-3 text-xs text-slate-900 focus:outline-none">
                 </div>
 
                 <div class="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
@@ -678,7 +702,7 @@
 
     <!-- 3. Resignation Response Modal -->
     <div x-show="resignationModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-        <div @click.away="resignationModal = false" class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6">
+        <div @click.away="resignationModal = false" class="bg-white rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6">
             <div class="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
                     <span class="text-xs font-bold uppercase tracking-wider" :class="resignationAction === 'approve' ? 'text-emerald-700' : 'text-rose-700'" x-text="resignationAction === 'approve' ? 'Approve Employee Resignation' : 'Decline Resignation Request'"></span>

@@ -90,7 +90,7 @@
                         </div>
                         <h2 class="text-2xl sm:text-3xl font-black text-slate-900 mt-2 tracking-tight">Account Login</h2>
                         <p class="text-sm text-slate-500 mt-1.5 leading-relaxed">
-                            Please enter your email and password to access your dashboard.
+                            Please enter your email address and password to access your dashboard.
                         </p>
                     </div>
 
@@ -120,32 +120,25 @@
                     <form method="POST" action="{{ route('login') }}" class="space-y-5">
                         @csrf
 
-                        <!-- Email Input -->
+                        <!-- Name Input -->
                         <div>
-                            <label for="email" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-                                Email Address <span class="text-rose-500">*</span>
+                            <label for="full_name" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                                Email Adress <span class="text-rose-500">*</span>
                             </label>
-                            <div class="relative">
-                                <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
-                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.206"/></svg>
-                                </div>
-                                <input id="email" 
-                                       type="email" 
-                                       name="email" 
-                                       value="{{ old('email') }}" 
-                                       required 
-                                       autofocus 
-                                       autocomplete="username"
-                                       autocorrect="off"
-                                       autocapitalize="off"
-                                       enterkeyhint="next"
-                                       placeholder="you@example.com"
-                                       class="w-full h-12 pl-12 pr-4 bg-slate-50/70 hover:bg-white focus:bg-white border {{ $errors->has('email') ? 'border-rose-300 ring-2 ring-rose-200' : 'border-slate-200 focus:border-emerald-600' }} rounded-xl text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 transition-all duration-200">
-                            </div>
-                            @if ($errors->has('email'))
-                                <p class="mt-1.5 text-xs text-rose-600 font-medium">{{ $errors->first('email') }}</p>
-                            @endif
+                            <input id="full_name"
+                                   type="text"
+                                   name="full_name"
+                                   value="{{ old('full_name') }}"
+                                   required
+                                   autofocus
+                                   autocomplete="name"
+                                   autocapitalize="words"
+                                   placeholder="Full name"
+                                   class="w-full h-12 px-4 bg-slate-50/70 hover:bg-white focus:bg-white border {{ $errors->has('full_name') ? 'border-rose-300 ring-2 ring-rose-200' : 'border-slate-200 focus:border-emerald-600' }} rounded-xl text-sm sm:text-base text-slate-900 focus:outline-none focus:ring-4 focus:ring-emerald-500/10 transition-all duration-200">
                         </div>
+                        @if ($errors->has('full_name'))
+                            <p class="-mt-1 text-xs text-rose-600 font-medium">{{ $errors->first('full_name') }}</p>
+                        @endif
 
                         <!-- Password Input -->
                         <div>
